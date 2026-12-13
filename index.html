@@ -107,6 +107,7 @@ let state={
   adminAuthed:false,
   adminUser:null,
   modSession:null,
+  editingCaseId:null,
   editingResultId:null,
   editingInterviewId:null,
   lastProto:null
@@ -188,6 +189,17 @@ function resetModSession(){
   state.elapsed=0;
 }
 
+function logoutAdmin(){
+  resetModSession();
+  state.adminAuthed=false;
+  state.adminUser=null;
+  state.editingCaseId=null;
+  state.editingResultId=null;
+  state.editingInterviewId=null;
+  state.view="adminLogin";
+  render();
+}
+
 function render(){
   const app=document.getElementById("app");
   app.innerHTML="";
@@ -243,7 +255,16 @@ function header(){
     };
     nav.appendChild(lockBtn);
   }
-  if(state.adminAuthed) nav.appendChild(el("span","badge","👤 "+esc(state.adminUser)));
+  if(state.adminAuthed){
+    nav.appendChild(el("span","badge","👤 "+esc(state.adminUser)));
+    const adminLogoutBtn=el("button","btn-outline","Log Out Admin");
+    adminLogoutBtn.onclick=()=>{
+      if(!state.modSession || confirm("Sesi moderate sedang aktif. Yakin log out dari Admin?")){
+        logoutAdmin();
+      }
+    };
+    nav.appendChild(adminLogoutBtn);
+  }
   h.appendChild(nav);
   if(fbReady){ const b=el("div","badge","🔄 Tersambung ke backend (sinkron antar device)"); h.appendChild(b); }
   return h;
@@ -536,7 +557,7 @@ function viewFinished(){
 function viewAdminLogin(){
   const w=el("div","card p-6");
   w.appendChild(el("div","text-lg font-bold mb-3","Login Admin"));
-  const userInput=document.createElement("input"); userInput.placeholder="Nama admin (nabila/felisha/azizah)";
+  const userInput=document.createElement("input"); userInput.placeholder="Nama admin";
   w.appendChild(userInput);
   const passInput=document.createElement("input"); passInput.type="password"; passInput.placeholder="Password admin"; passInput.style.marginTop="8px";
   w.appendChild(passInput);
@@ -700,26 +721,20 @@ function viewAdminModerate(){
   return w;
 }
 
-function viewAdminCases(){
-  const w=el("div");
-  w.appendChild(adminTabs("cases"));
-  const topBar=el("div","flex justify-end mb-3");
-  const dlBtn=el("button","btn-outline","⬇ Download Test Case (Excel)");
-  dlBtn.onclick=exportTestCases;
-  topBar.appendChild(dlBtn);
-  w.appendChild(topBar);
-
+function buildCaseForm({titleText,initialCase,submitLabel,onSave,onCancel}){
   const form=el("div","card p-4 mb-4");
-  form.appendChild(el("div","font-bold mb-2","Tambah Test Case"));
+  form.appendChild(el("div","font-bold mb-2",titleText));
   const hint=el("div","text-xs mb-2","Satu prototype bisa punya banyak test case, dan satu test case bisa punya beberapa langkah (Input Data → Expected Result).");
   hint.style.color="var(--muted)";
   form.appendChild(hint);
+
   const protoNames=[...new Set(state.cases.map(c=>c.prototype).filter(Boolean))];
   let protoSel=null;
   if(protoNames.length){
     protoSel=document.createElement("select");
     protoSel.innerHTML = protoNames.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("") + `<option value="__new__">+ Prototype baru...</option>`;
-    if(state.lastProto && protoNames.includes(state.lastProto)) protoSel.value=state.lastProto;
+    const targetProto = initialCase ? initialCase.prototype : state.lastProto;
+    if(targetProto && protoNames.includes(targetProto)) protoSel.value=targetProto;
     form.appendChild(protoSel);
   }
   const protoNew=document.createElement("input");
@@ -728,9 +743,22 @@ function viewAdminCases(){
   protoNew.style.display = protoNames.length ? "none" : "block";
   if(protoSel) protoSel.onchange=()=>{ protoNew.style.display = protoSel.value==="__new__" ? "block" : "none"; };
   form.appendChild(protoNew);
-  const t=document.createElement("input"); t.placeholder="Condition / Judul tugas (contoh: User login)"; t.style.marginTop="8px";
-  const sc=document.createElement("textarea"); sc.placeholder="Step Description / skenario pembuka"; sc.rows=2; sc.style.marginTop="8px";
-  const f=document.createElement("input"); f.placeholder="Link embed Figma (paste URL atau seluruh kode <iframe>, otomatis diambil src-nya)"; f.style.marginTop="8px";
+
+  const t=document.createElement("input");
+  t.placeholder="Condition / Judul tugas (contoh: User login)";
+  t.value=initialCase?.title||"";
+  t.style.marginTop="8px";
+
+  const sc=document.createElement("textarea");
+  sc.placeholder="Step Description / skenario pembuka";
+  sc.rows=2;
+  sc.value=initialCase?.scenario||"";
+  sc.style.marginTop="8px";
+
+  const f=document.createElement("input");
+  f.placeholder="Link embed Figma (paste URL atau seluruh kode <iframe>, otomatis diambil src-nya)";
+  f.value=extractFigmaSrc(initialCase?.figma||"");
+  f.style.marginTop="8px";
   f.addEventListener("change",()=>{ f.value=extractFigmaSrc(f.value); });
   f.addEventListener("paste",()=>{ setTimeout(()=>{ f.value=extractFigmaSrc(f.value); },0); });
   form.append(t,sc,f);
@@ -738,7 +766,7 @@ function viewAdminCases(){
   form.appendChild(el("div","font-semibold mt-3 mb-1 text-sm","Langkah-langkah (Input Data → Expected Result)"));
   const stepsList=el("div","mb-2");
   form.appendChild(stepsList);
-  let draftSteps=[];
+  let draftSteps=(initialCase?.steps||[]).map(s=>({...s}));
   function renderDraftSteps(){
     stepsList.innerHTML="";
     draftSteps.forEach((s,idx)=>{
@@ -750,6 +778,8 @@ function viewAdminCases(){
       stepsList.appendChild(row);
     });
   }
+  renderDraftSteps();
+
   const stepIn=document.createElement("input"); stepIn.placeholder="Input Data (contoh: Klik 'Login')";
   const stepExp=document.createElement("input"); stepExp.placeholder="Expected Result"; stepExp.style.marginTop="6px";
   form.append(stepIn,stepExp);
@@ -761,29 +791,170 @@ function viewAdminCases(){
   };
   form.appendChild(addStepBtn);
 
-  const add=el("button","btn mt-3","Simpan Test Case (lalu lanjut tambah lagi)");
+  const btnRow=el("div","flex gap-2 flex-wrap mt-3");
+  const add=el("button","btn",submitLabel);
   add.onclick=()=>{
     const protoVal = (protoSel && protoSel.value!=="__new__") ? protoSel.value : protoNew.value.trim();
     if(!protoVal) return alert("Isi/pilih nama prototype dulu ya.");
     if(!t.value.trim()) return alert("Judul tugas (Condition) wajib diisi.");
     const cleanFigma=extractFigmaSrc(f.value);
-    state.cases=[...state.cases,{id:newId("t"),prototype:protoVal,title:t.value.trim(),scenario:sc.value.trim(),steps:draftSteps,figma:cleanFigma}];
-    state.lastProto=protoVal;
-    saveCases();
+    onSave({prototype:protoVal,title:t.value.trim(),scenario:sc.value.trim(),steps:draftSteps,figma:cleanFigma});
   };
-  form.appendChild(add);
-  w.appendChild(form);
+  btnRow.appendChild(add);
+  if(onCancel){
+    const cancel=el("button","btn-outline","Batal Edit");
+    cancel.onclick=onCancel;
+    btnRow.appendChild(cancel);
+  }
+  form.appendChild(btnRow);
+  return form;
+}
+
+function handleImportTestCases(file){
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=(e)=>{
+    try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"});
+      const tcSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("test")) || wb.SheetNames[0];
+      const tcRows=XLSX.utils.sheet_to_json(wb.Sheets[tcSheetName],{defval:""});
+      if(!tcRows.length) return alert("Sheet Test Case di file Excel kosong.");
+
+      const importedCases=[];
+      let cur=null;
+      let lastProto=state.lastProto || "Prototype A";
+      tcRows.forEach(row=>{
+        const norm={};
+        Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
+        const proto=norm["prototype"]||"";
+        const cond=norm["condition"]||norm["judul tugas"]||norm["title"]||"";
+        const desc=norm["step description"]||norm["scenario"]||norm["skenario"]||"";
+        const inp=norm["input data"]||norm["input"]||"";
+        const exp=norm["expected result"]||norm["expected"]||"";
+        const figma=extractFigmaSrc(norm["figma link"]||norm["figma"]||"");
+
+        if(proto) lastProto=proto;
+        if(cond){
+          if(cur) importedCases.push(cur);
+          cur={
+            id:newId("t"),
+            prototype:proto||lastProto,
+            title:cond,
+            scenario:desc,
+            steps:[],
+            figma
+          };
+          if(inp || exp) cur.steps.push({input:inp,expected:exp});
+        } else if(cur && (inp || exp)){
+          cur.steps.push({input:inp,expected:exp});
+          if(figma && !cur.figma) cur.figma=figma;
+        }
+      });
+      if(cur) importedCases.push(cur);
+
+      let importedQuestions=[];
+      const qSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("wawancara") || n.toLowerCase().includes("interview"));
+      if(qSheetName){
+        const qRows=XLSX.utils.sheet_to_json(wb.Sheets[qSheetName],{defval:""});
+        qRows.forEach(row=>{
+          const norm={};
+          Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
+          const qText=norm["pertanyaan"]||norm["question"]||"";
+          const qCat=norm["kategori"]||norm["category"]||"";
+          if(qText) importedQuestions.push({id:newId("q"),category:qCat,text:qText});
+        });
+      }
+
+      if(!importedCases.length && !importedQuestions.length){
+        return alert("Tidak ditemukan kolom Condition / Pertanyaan yang valid pada file Excel.");
+      }
+
+      const replace=confirm(
+        `Ditemukan ${importedCases.length} test case` +
+        (importedQuestions.length?` dan ${importedQuestions.length} pertanyaan wawancara`:"") +
+        `.\n\nKlik OK untuk MENGGANTI daftar yang ada sekarang, atau Cancel untuk MENAMBAHKAN ke daftar yang sudah ada.`
+      );
+      if(importedCases.length){
+        state.cases = replace ? importedCases : [...state.cases, ...importedCases];
+        state.lastProto = importedCases[importedCases.length-1].prototype;
+        saveCases();
+      }
+      if(importedQuestions.length){
+        state.questions = replace ? importedQuestions : [...state.questions, ...importedQuestions];
+        saveQuestions();
+      }
+      alert(`Berhasil import ${importedCases.length} test case` + (importedQuestions.length?` & ${importedQuestions.length} pertanyaan wawancara`:"") + "!");
+    }catch(err){
+      console.error(err);
+      alert("Gagal membaca file Excel. Pastikan format file .xlsx/.xls/.csv valid.");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function viewAdminCases(){
+  const w=el("div");
+  w.appendChild(adminTabs("cases"));
+
+  const topBar=el("div","flex justify-end gap-2 flex-wrap mb-3");
+  const fileIn=document.createElement("input");
+  fileIn.type="file";
+  fileIn.accept=".xlsx,.xls,.csv";
+  fileIn.style.display="none";
+  fileIn.onchange=()=>{ if(fileIn.files[0]){ handleImportTestCases(fileIn.files[0]); fileIn.value=""; } };
+  const impBtn=el("button","btn-outline","⬆ Import Test Case (Excel)");
+  impBtn.onclick=()=>fileIn.click();
+  const dlBtn=el("button","btn-outline","⬇ Download Test Case (Excel)");
+  dlBtn.onclick=exportTestCases;
+  topBar.append(fileIn,impBtn,dlBtn);
+  w.appendChild(topBar);
+
+  if(state.editingCaseId){
+    const target=state.cases.find(c=>c.id===state.editingCaseId);
+    if(target){
+      w.appendChild(buildCaseForm({
+        titleText:`✏️ Edit Test Case — ${caseCode(target)}`,
+        initialCase:target,
+        submitLabel:"Simpan Perubahan",
+        onSave:(updated)=>{
+          state.cases=state.cases.map(c=>c.id===target.id?{...c,...updated}:c);
+          state.lastProto=updated.prototype;
+          state.editingCaseId=null;
+          saveCases();
+        },
+        onCancel:()=>{ state.editingCaseId=null; render(); }
+      }));
+    } else {
+      state.editingCaseId=null;
+    }
+  } else {
+    w.appendChild(buildCaseForm({
+      titleText:"Tambah Test Case",
+      initialCase:null,
+      submitLabel:"Simpan Test Case (lalu lanjut tambah lagi)",
+      onSave:(created)=>{
+        state.cases=[...state.cases,{id:newId("t"),...created}];
+        state.lastProto=created.prototype;
+        saveCases();
+      }
+    }));
+  }
 
   const groups={};
   state.cases.forEach((c,idx)=>{(groups[c.prototype||"Tanpa Prototype"]=groups[c.prototype||"Tanpa Prototype"]||[]).push({c,idx});});
   Object.entries(groups).forEach(([proto,items])=>{
     w.appendChild(el("div","font-bold mt-2 mb-1",esc(proto)));
     items.forEach(({c,idx})=>{
-      const row=el("div","card p-3 flex items-center justify-between gap-2 mb-2");
-      row.appendChild(el("div","",`<span class="badge">${caseCode(c)}</span> <b>${esc(c.title)}</b><br><span style="color:var(--muted);font-size:.85rem">${esc(c.scenario||"")} · ${(c.steps||[]).length} langkah</span>`));
+      const row=el("div","card p-3 flex items-center justify-between gap-2 mb-2 flex-wrap");
+      const figmaTag = extractFigmaSrc(c.figma) ? ` · <span class="badge">Figma ✔</span>` : "";
+      row.appendChild(el("div","",`<span class="badge">${caseCode(c)}</span> <b>${esc(c.title)}</b>${figmaTag}<br><span style="color:var(--muted);font-size:.85rem">${esc(c.scenario||"")} · ${(c.steps||[]).length} langkah</span>`));
+      const actRow=el("div","flex gap-2 items-center");
+      const editBtn=el("button","btn-outline","✏️ Edit");
+      editBtn.onclick=()=>{ state.editingCaseId=c.id; render(); window.scrollTo({top:0,behavior:"smooth"}); };
       const del=el("button","btn-danger text-white rounded-lg px-3 py-1 text-sm","Hapus");
-      del.onclick=()=>{if(confirm("Hapus test case ini?")){state.cases=state.cases.filter((_,i2)=>i2!==idx); saveCases();}};
-      row.appendChild(del);
+      del.onclick=()=>{if(confirm("Hapus test case ini?")){if(state.editingCaseId===c.id) state.editingCaseId=null; state.cases=state.cases.filter((_,i2)=>i2!==idx); saveCases();}};
+      actRow.append(editBtn,del);
+      row.appendChild(actRow);
       w.appendChild(row);
     });
   });
