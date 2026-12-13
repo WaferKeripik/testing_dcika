@@ -39,11 +39,7 @@ th,td{border-bottom:1px solid var(--border);padding:.5rem .6rem;text-align:left;
 let downloads=null;
 window.claude?.use && window.claude.use("downloads").then(d=>downloads=d);
 
-/* ====== BACKEND (opsional, untuk sinkron antar device) ======
-   1. Buat project gratis di https://console.firebase.google.com
-   2. Aktifkan "Firestore Database" (mode test)
-   3. Project Settings → copy config, isi di bawah ini
-   Selama kosong, app jalan normal pakai localStorage (per-device, tanpa sinkron). */
+/* ====== BACKEND (opsional, untuk sinkron antar device) ====== */
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCcz23lo1SGUiQ_kZ8NfLxLmL1DnB4rIUk",
   authDomain: "dcika-testing.firebaseapp.com",
@@ -70,13 +66,21 @@ const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){re
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 const newId=(p)=>p+Date.now()+Math.random().toString(36).slice(2,7);
 
+/* Ekstrak URL src otomatis jika user paste seluruh tag <iframe ...> dari Figma */
+function extractFigmaSrc(raw){
+  const s=String(raw??"").trim();
+  if(!s) return "";
+  const m=s.match(/<iframe[^>]*\bsrc\s*=\s*["']([^"']+)["']/i);
+  if(m && m[1]) return m[1].trim();
+  return s;
+}
+
 let state={
   view:"login",
   participant:null,
   accessCode:null,
   pic:"",
   sessionMode:null,
-  testerRole:null,
   selectedPrototype:null,
   showGuide:false,
   codeOwners: load(KEY_CODES,{}),
@@ -102,6 +106,7 @@ let state={
   elapsed:0,
   adminAuthed:false,
   adminUser:null,
+  modSession:null,
   editingResultId:null,
   editingInterviewId:null,
   lastProto:null
@@ -170,12 +175,17 @@ function resetParticipantSession(){
   state.accessCode=null;
   state.pic="";
   state.sessionMode=null;
-  state.testerRole=null;
   state.selectedPrototype=null;
   state.idx=0;
   state.elapsed=0;
   state.view="login";
   render();
+}
+
+function resetModSession(){
+  if(state.timerId){ clearInterval(state.timerId); state.timerId=null; }
+  state.modSession=null;
+  state.elapsed=0;
 }
 
 function render(){
@@ -188,6 +198,7 @@ function render(){
   else if(state.view==="interview") app.appendChild(viewInterview());
   else if(state.view==="finished") app.appendChild(viewFinished());
   else if(state.view==="adminLogin") app.appendChild(viewAdminLogin());
+  else if(state.view==="adminModerate") app.appendChild(viewAdminModerate());
   else if(state.view==="adminCases") app.appendChild(viewAdminCases());
   else if(state.view==="adminQuestions") app.appendChild(viewAdminQuestions());
   else if(state.view==="adminResults") app.appendChild(viewAdminResults());
@@ -205,28 +216,28 @@ function statusLabel(s){
 function tsrOf(s){ return s==="success"?1:(s==="partial"?0.5:0); }
 function caseCode(tc){ const g=state.cases.filter(c=>c.prototype===tc.prototype); return "TC-"+String(g.findIndex(c=>c.id===tc.id)+1).padStart(2,"0"); }
 function questionCode(q){ return "WC-"+String(state.questions.findIndex(x=>x.id===q.id)+1).padStart(2,"0"); }
-function currentCases(){ return state.cases.filter(c=>c.prototype===state.selectedPrototype); }
-function canRecord(){ return state.sessionMode==="Unmoderated" || (state.sessionMode==="Moderated" && state.testerRole==="moderator"); }
+function casesForProto(proto){ return state.cases.filter(c=>c.prototype===proto); }
+function currentCases(){ return casesForProto(state.selectedPrototype); }
 
 function header(){
   const h=el("div","flex items-center justify-between mb-5 pt-2 flex-wrap gap-2");
   h.appendChild(el("div","font-bold text-lg",`🧁 Usability Testing <span style="color:var(--muted);font-weight:400">— D'Cika Prototype</span>`));
   const nav=el("div","flex gap-2 text-sm items-center flex-wrap");
-  const t1=el("div","tab"+(["login","task","seq","interview","finished"].includes(state.view)?" active":""),"Testing");
+  const t1=el("div","tab"+(["login","task","seq","interview","finished"].includes(state.view)?" active":""),"Tester");
   t1.onclick=()=>{
     if(!state.participant){ state.view="login"; }
     else if(state.view==="finished"){ state.view="finished"; }
-    else if(["seq","interview"].includes(state.view)){ /* tetap di halaman aktif */ }
+    else if(["seq","interview"].includes(state.view)){ /* tetap di langkah input aktif */ }
     else { state.view="task"; }
     render();
   };
   const t2=el("div","tab"+(state.view.startsWith("admin")?" active":""),"Admin");
-  t2.onclick=()=>{state.view=state.adminAuthed?"adminCases":"adminLogin";render();};
+  t2.onclick=()=>{state.view=state.adminAuthed?"adminModerate":"adminLogin";render();};
   nav.append(t1,t2);
   if(state.participant && ["task","seq","interview","finished"].includes(state.view)){
     const lockBtn=el("button","btn-outline","🔒 Keluar Sesi");
     lockBtn.onclick=()=>{
-      if(state.view==="finished" || confirm("Keluar dan kunci sesi partisipan ini?")){
+      if(state.view==="finished" || confirm("Keluar dan kunci sesi tester ini?")){
         resetParticipantSession();
       }
     };
@@ -238,6 +249,7 @@ function header(){
   return h;
 }
 
+/* ==================== SISI TESTER ==================== */
 function viewLogin(){
   const w=el("div");
   const guideBtn=el("button","btn-outline mb-3",state.showGuide?"Sembunyikan Panduan":"📖 Lihat Panduan Penggunaan");
@@ -245,19 +257,21 @@ function viewLogin(){
   w.appendChild(guideBtn);
   if(state.showGuide){
     const g=el("div","card p-4 mb-4 text-sm");
-    g.innerHTML=`<b>Panduan Penggunaan</b>
+    g.innerHTML=`<b>Panduan Penggunaan untuk Tester</b>
     <ol class="list-decimal ml-5 mt-2 space-y-1">
-      <li>Pilih prototype yang akan diuji, lalu isi nama/kode partisipanmu dan kode akses yang diberikan peneliti.</li>
-      <li>Pilih mode sesi: <b>Moderated</b> (ada peneliti yang mendampingi) atau <b>Unmoderated</b> (mandiri).</li>
-      <li>Kalau Moderated, pilih perananmu di app ini: <b>Partisipan</b> (hanya melihat instruksi tugas) atau <b>Moderator</b> (yang mencatat waktu, status, dan SEQ).</li>
-      <li>Ikuti instruksi tiap tugas. Kalau ada tombol timer, klik "Mulai Tugas" sebelum mengerjakan dan "Tugas Selesai" setelah selesai.</li>
-      <li>Isi status keberhasilan tugas dan skor SEQ (hanya muncul kalau kamu yang bertugas mencatat).</li>
-      <li>Di akhir sesi, akan ada sesi wawancara singkat (kalau ada pertanyaan yang disiapkan).</li>
+      <li>Pilih prototype yang akan diuji, lalu isi nama/kode partisipan dan kode akses yang diberikan peneliti.</li>
+      <li>Pilih jenis sesi sesuai arahan peneliti:
+        <ul class="list-disc ml-5 mt-1">
+          <li><b>Moderated (didampingi peneliti):</b> Kamu hanya membaca daftar tugas dan menjalankan prototype yang dibagikan peneliti. Waktu, status, dan penilaian dicatat oleh peneliti di layar Admin.</li>
+          <li><b>Unmoderated (mandiri):</b> Prototype Figma tampil langsung di layar ini, dan kamu menekan tombol timer, menilai status tugas, skor SEQ, serta menjawab wawancara secara mandiri.</li>
+        </ul>
+      </li>
+      <li>Ikuti instruksi setiap tugas secara berurutan hingga selesai.</li>
     </ol>`;
     w.appendChild(g);
   }
   const card=el("div","card p-6");
-  card.appendChild(el("div","text-xl font-bold mb-1","Selamat datang 👋"));
+  card.appendChild(el("div","text-xl font-bold mb-1","Selamat datang, Tester 👋"));
   const sub=el("div","text-sm mb-4","Masukkan data sesi untuk memulai usability testing.");
   sub.style.color="var(--muted)";
   card.appendChild(sub);
@@ -286,33 +300,16 @@ function viewLogin(){
   card.appendChild(el("div","font-semibold mt-4 mb-1 text-sm","Mode sesi"));
   const modeRow=el("div","flex gap-2 mb-1 flex-wrap");
   let mode=null;
-  const roleLabel=el("div","font-semibold mt-3 mb-1 text-sm","Peran kamu di sesi ini");
-  roleLabel.style.display="none";
-  const roleRow=el("div","flex gap-2 mb-1 flex-wrap");
-  roleRow.style.display="none";
-  let role=null;
   [["Moderated","Moderated (didampingi peneliti)"],["Unmoderated","Unmoderated (mandiri)"]].forEach(([val,label])=>{
     const b=el("div","pill",label);
     b.onclick=()=>{
       mode=val; [...modeRow.children].forEach(c=>c.classList.remove("on")); b.classList.add("on");
-      const showRole = mode==="Moderated";
-      roleLabel.style.display = showRole ? "block" : "none";
-      roleRow.style.display = showRole ? "flex" : "none";
-      if(!showRole) role=null;
     };
     modeRow.appendChild(b);
   });
   card.appendChild(modeRow);
 
-  card.appendChild(roleLabel);
-  [["participant","Partisipan (lihat instruksi saja)"],["moderator","Moderator (mencatat waktu & status)"]].forEach(([val,label])=>{
-    const b=el("div","pill",label);
-    b.onclick=()=>{ role=val; [...roleRow.children].forEach(c=>c.classList.remove("on")); b.classList.add("on"); };
-    roleRow.appendChild(b);
-  });
-  card.appendChild(roleRow);
-
-  const hint=el("div","text-xs mb-4 mt-2","Moderated+Moderator: operasikan app ini (timer, status, SEQ, catatan). Moderated+Partisipan: hanya melihat daftar tugas. Unmoderated: kamu isi semuanya sendiri.");
+  const hint=el("div","text-xs mb-4 mt-2","Moderated: kamu hanya melihat instruksi tugas (pencatatan dilakukan admin di layar Moderator). Unmoderated: prototype muncul di sini & kamu mengisi hasil sendiri.");
   hint.style.color="var(--muted)";
   card.appendChild(hint);
 
@@ -329,13 +326,11 @@ function viewLogin(){
       return alert(`Kode akses "${code}" sudah terdaftar untuk partisipan lain (${owner}). Gunakan kode akses milikmu sendiri.`);
     }
     if(!mode) return alert("Pilih mode sesi dulu ya.");
-    if(mode==="Moderated" && !role) return alert("Pilih peranmu (Partisipan/Moderator) dulu ya.");
     if(!owner){
       state.codeOwners={...state.codeOwners,[code]:name};
       saveCodeOwners();
     }
     state.participant=name; state.accessCode=code; state.pic=picInput.value.trim(); state.sessionMode=mode;
-    state.testerRole = mode==="Moderated" ? role : "participant";
     state.selectedPrototype=proto; state.idx=0; state.elapsed=0; state.view="task"; render();
   };
   card.appendChild(btn);
@@ -346,8 +341,9 @@ function viewLogin(){
 function viewTask(){
   const w=el("div");
   const cases=currentCases();
+  const isUnmod = state.sessionMode==="Unmoderated";
   if(state.idx>=cases.length){
-    if(!canRecord()){ state.view="finished"; return viewFinished(); }
+    if(!isUnmod){ state.view="finished"; return viewFinished(); }
     state.view = state.questions.length ? "interview" : "finished";
     return state.view==="interview" ? viewInterview() : viewFinished();
   }
@@ -355,7 +351,7 @@ function viewTask(){
   const top=el("div","card p-5 mb-4");
   const metaLine=el("div","text-sm mb-1");
   metaLine.style.color="var(--muted)";
-  metaLine.innerHTML=`Partisipan: <b style="color:var(--text)">${esc(state.participant)}</b> · Tugas ${state.idx+1}/${cases.length} · <span class="badge">${caseCode(tc)}</span> · <span class="badge">${esc(state.sessionMode)}${state.sessionMode==="Moderated"?" · "+(state.testerRole==="moderator"?"Moderator":"Partisipan"):""}</span>`+(tc.prototype?` · <span class="badge">${esc(tc.prototype)}</span>`:"");
+  metaLine.innerHTML=`Tester: <b style="color:var(--text)">${esc(state.participant)}</b> · Tugas ${state.idx+1}/${cases.length} · <span class="badge">${caseCode(tc)}</span> · <span class="badge">${esc(state.sessionMode)}</span>`+(tc.prototype?` · <span class="badge">${esc(tc.prototype)}</span>`:"");
   top.appendChild(metaLine);
   top.appendChild(el("div","text-lg font-bold mb-1",esc(tc.title)));
   if(tc.scenario) top.appendChild(el("div","mb-2 text-sm","📍 "+esc(tc.scenario)));
@@ -365,7 +361,7 @@ function viewTask(){
     top.appendChild(sd);
   });
 
-  if(canRecord()){
+  if(isUnmod){
     const timerRow=el("div","flex items-center gap-3 flex-wrap mt-2");
     const timerLbl=el("div","mono text-2xl font-bold",fmtTime(state.elapsed));
     timerRow.appendChild(timerLbl);
@@ -382,17 +378,28 @@ function viewTask(){
     timerRow.append(startBtn,doneBtn);
     top.appendChild(timerRow);
   } else {
-    const nextBtn=el("button","btn mt-2","Tugas Berikutnya ➡");
+    const note=el("div","text-xs mt-2 mb-2","Sesi Moderated: waktu dan status tugas dicatat oleh moderator. Klik tombol di bawah jika diminta lanjut ke tugas berikutnya.");
+    note.style.color="var(--muted)";
+    top.appendChild(note);
+    const navRow=el("div","flex gap-2 flex-wrap");
+    if(state.idx>0){
+      const prevBtn=el("button","btn-outline","⬅ Sebelumnya");
+      prevBtn.onclick=()=>{ state.idx--; render(); };
+      navRow.appendChild(prevBtn);
+    }
+    const nextBtn=el("button","btn", state.idx+1<cases.length ? "Tugas Berikutnya ➡" : "Selesai Semua Tugas ✔");
     nextBtn.onclick=()=>{ state.idx++; render(); };
-    top.appendChild(nextBtn);
+    navRow.appendChild(nextBtn);
+    top.appendChild(navRow);
   }
   w.appendChild(top);
 
-  if(state.sessionMode==="Unmoderated"){
-    if(tc.figma){
+  if(isUnmod){
+    const figmaUrl=extractFigmaSrc(tc.figma);
+    if(figmaUrl){
       const frameWrap=el("div","card p-2");
       const iframe=document.createElement("iframe");
-      iframe.src=tc.figma; iframe.style.width="100%"; iframe.style.height="480px"; iframe.style.border="none"; iframe.style.borderRadius="10px";
+      iframe.src=figmaUrl; iframe.style.width="100%"; iframe.style.height="480px"; iframe.style.border="none"; iframe.style.borderRadius="10px";
       iframe.allowFullscreen=true;
       frameWrap.appendChild(iframe);
       w.appendChild(frameWrap);
@@ -405,11 +412,14 @@ function viewTask(){
   return w;
 }
 
-function viewSEQ(){
+function renderRecordingForm({participant,accessCode,pic,mode,recordedBy,tc,elapsed,onSaved}){
   const w=el("div","card p-6");
-  w.appendChild(el("div","text-lg font-bold mb-3","Catat Hasil Tugas (Task Success Rate)"));
+  w.appendChild(el("div","text-lg font-bold mb-1",`Catat Hasil Tugas — ${caseCode(tc)} (${esc(tc.title)})`));
+  const sub=el("div","text-xs mb-3",`Partisipan: ${esc(participant)} · Durasi tercatat: ${fmtTime(elapsed)}`);
+  sub.style.color="var(--muted)";
+  w.appendChild(sub);
 
-  w.appendChild(el("div","font-semibold mb-1","Status penyelesaian tugas"));
+  w.appendChild(el("div","font-semibold mb-1","Status penyelesaian tugas (Task Success Rate)"));
   const legend=el("div","text-xs mb-2","1 = Success (berhasil tanpa bantuan) · 0.5 = Partial Success (berhasil tapi sempat nyasar/butuh bantuan kecil) · 0 = Fail (menyerah/salah halaman)");
   legend.style.color="var(--muted)";
   w.appendChild(legend);
@@ -447,24 +457,20 @@ function viewSEQ(){
   submit.onclick=()=>{
     if(!status) return alert("Pilih status penyelesaian tugas dulu ya.");
     if(!picked) return alert("Pilih skor SEQ 1-7 dulu ya.");
-    const tc=currentCases()[state.idx];
-    const rec={id:newId("r"),participant:state.participant,accessCode:state.accessCode||"",pic:state.pic,mode:state.sessionMode,
-      recordedBy: state.sessionMode==="Unmoderated"?"Partisipan (mandiri)":"Moderator",
-      prototype:tc.prototype||"",conditionId:caseCode(tc),testCaseId:tc.id,testCaseTitle:tc.title,durationSec:state.elapsed,
+    const rec={id:newId("r"),participant,accessCode:accessCode||"",pic:pic||"",mode,
+      recordedBy,prototype:tc.prototype||"",conditionId:caseCode(tc),testCaseId:tc.id,testCaseTitle:tc.title,durationSec:elapsed,
       status,tsr:tsrOf(status),notes:notes.value.trim(),seq:picked,timestamp:new Date().toISOString()};
     addResult(rec);
-    state.idx++; state.elapsed=0;
-    state.view = state.idx>=currentCases().length ? (state.questions.length?"interview":"finished") : "task";
-    render();
+    onSaved();
   };
   w.appendChild(submit);
   return w;
 }
 
-function viewInterview(){
+function renderInterviewForm({participant,accessCode,pic,mode,onSaved}){
   const w=el("div","card p-6");
-  w.appendChild(el("div","text-lg font-bold mb-1","Sesi Wawancara"));
-  const sub=el("div","mb-4","Jawab pertanyaan berikut berdasarkan pengalaman menguji prototype tadi.");
+  w.appendChild(el("div","text-lg font-bold mb-1",`Sesi Wawancara — ${esc(participant)}`));
+  const sub=el("div","mb-4","Catat jawaban berdasarkan pengalaman menguji prototype tadi.");
   sub.style.color="var(--muted)";
   w.appendChild(sub);
   let lastCat=null;
@@ -479,25 +485,54 @@ function viewInterview(){
   submit.onclick=()=>{
     const ts=new Date().toISOString();
     boxes.filter(b=>b.ta.value.trim()).forEach(b=>{
-      addInterview({id:newId("iv"),participant:state.participant,accessCode:state.accessCode||"",pic:state.pic,mode:state.sessionMode,
+      addInterview({id:newId("iv"),participant,accessCode:accessCode||"",pic:pic||"",mode,
         wawancaraId:questionCode(b.q),category:b.q.category||"",question:b.q.text,answer:b.ta.value.trim(),timestamp:ts});
     });
-    state.view="finished"; render();
+    onSaved();
   };
   w.appendChild(submit);
   return w;
 }
 
+function viewSEQ(){
+  const tc=currentCases()[state.idx];
+  return renderRecordingForm({
+    participant:state.participant,
+    accessCode:state.accessCode,
+    pic:state.pic,
+    mode:state.sessionMode,
+    recordedBy:"Partisipan (mandiri)",
+    tc,
+    elapsed:state.elapsed,
+    onSaved:()=>{
+      state.idx++; state.elapsed=0;
+      state.view = state.idx>=currentCases().length ? (state.questions.length?"interview":"finished") : "task";
+      render();
+    }
+  });
+}
+
+function viewInterview(){
+  return renderInterviewForm({
+    participant:state.participant,
+    accessCode:state.accessCode,
+    pic:state.pic,
+    mode:state.sessionMode,
+    onSaved:()=>{ state.view="finished"; render(); }
+  });
+}
+
 function viewFinished(){
   const w=el("div","card p-6 text-center");
   w.appendChild(el("div","text-xl font-bold mb-2","Terima kasih! 🎉"));
-  w.appendChild(el("div","mb-4",`Sesi untuk partisipan <b>${esc(state.participant)}</b> telah selesai.`));
-  const again=el("button","btn","Mulai Sesi Partisipan Baru");
+  w.appendChild(el("div","mb-4",`Sesi untuk tester <b>${esc(state.participant)}</b> telah selesai.`));
+  const again=el("button","btn","Mulai Sesi Tester Baru");
   again.onclick=resetParticipantSession;
   w.appendChild(again);
   return w;
 }
 
+/* ==================== SISI ADMIN & MODERATE TESTING ==================== */
 function viewAdminLogin(){
   const w=el("div","card p-6");
   w.appendChild(el("div","text-lg font-bold mb-3","Login Admin"));
@@ -508,7 +543,7 @@ function viewAdminLogin(){
   const btn=el("button","btn mt-3","Masuk");
   btn.onclick=()=>{
     const acc=ADMIN_ACCOUNTS.find(a=>a.user===userInput.value.trim().toLowerCase());
-    if(acc && acc.pass===passInput.value.trim()){ state.adminAuthed=true; state.adminUser=acc.user; state.view="adminCases"; render(); }
+    if(acc && acc.pass===passInput.value.trim()){ state.adminAuthed=true; state.adminUser=acc.user; state.view="adminModerate"; render(); }
     else alert("Nama admin atau password salah.");
   };
   w.appendChild(btn);
@@ -517,14 +552,152 @@ function viewAdminLogin(){
 
 function adminTabs(active){
   const t=el("div","flex gap-2 mb-4 flex-wrap");
+  const c0=el("div","tab"+(active==="moderate"?" active":""),"🎙️ Moderate Testing");
+  c0.onclick=()=>{state.view="adminModerate";render();};
   const c1=el("div","tab"+(active==="cases"?" active":""),"Kelola Test Case");
   c1.onclick=()=>{state.view="adminCases";render();};
   const c2=el("div","tab"+(active==="questions"?" active":""),"Wawancara");
   c2.onclick=()=>{state.view="adminQuestions";render();};
   const c3=el("div","tab"+(active==="results"?" active":""),"Hasil & Export");
   c3.onclick=()=>{state.view="adminResults";render();};
-  t.append(c1,c2,c3);
+  t.append(c0,c1,c2,c3);
   return t;
+}
+
+function viewAdminModerate(){
+  const w=el("div");
+  w.appendChild(adminTabs("moderate"));
+  const ms=state.modSession;
+
+  if(!ms){
+    const card=el("div","card p-6");
+    card.appendChild(el("div","text-lg font-bold mb-1","Mulai Sesi Moderated Testing"));
+    const sub=el("div","text-sm mb-4","Khusus layar Admin/Moderator untuk mengukur timer, status TSR, SEQ, catatan, dan wawancara saat mendampingi partisipan.");
+    sub.style.color="var(--muted)";
+    card.appendChild(sub);
+
+    const protoNames=[...new Set(state.cases.map(c=>c.prototype).filter(Boolean))];
+    card.appendChild(el("div","font-semibold mb-1 text-sm","Prototype yang ditest"));
+    let protoSel=null;
+    if(protoNames.length){
+      protoSel=document.createElement("select");
+      protoSel.innerHTML=`<option value="">— Pilih prototype —</option>`+protoNames.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("");
+      card.appendChild(protoSel);
+    } else {
+      card.appendChild(el("div","text-xs","Belum ada prototype. Tambahkan dulu di tab Kelola Test Case."));
+    }
+
+    const pInput=document.createElement("input");
+    pInput.placeholder="Nama / kode partisipan yang dimoderate (contoh: P01)"; pInput.style.marginTop="10px";
+    card.appendChild(pInput);
+
+    const picInput=document.createElement("input");
+    picInput.value=state.adminUser||"";
+    picInput.placeholder="Nama Moderator / PIC"; picInput.style.marginTop="8px";
+    card.appendChild(picInput);
+
+    const btn=el("button","btn mt-4","Mulai Sesi Moderate");
+    btn.onclick=()=>{
+      const proto=protoSel?protoSel.value:"";
+      const pname=pInput.value.trim();
+      if(!proto) return alert("Pilih prototype dulu ya.");
+      if(!pname) return alert("Isi nama/kode partisipan dulu ya.");
+      if(!casesForProto(proto).length) return alert("Prototype ini belum memiliki test case.");
+      state.modSession={
+        participant:pname,
+        pic:picInput.value.trim()||state.adminUser||"",
+        prototype:proto,
+        idx:0,
+        step:"task"
+      };
+      state.elapsed=0;
+      render();
+    };
+    card.appendChild(btn);
+    w.appendChild(card);
+    return w;
+  }
+
+  const cases=casesForProto(ms.prototype);
+  const topBar=el("div","card p-3 mb-3 flex items-center justify-between gap-2 flex-wrap");
+  topBar.appendChild(el("div","text-sm",`🎙️ Moderating: <b>${esc(ms.participant)}</b> · <span class="badge">${esc(ms.prototype)}</span> · Moderator: <b>${esc(ms.pic)}</b>`));
+  const endBtn=el("button","btn-outline","Akhiri Sesi Moderate");
+  endBtn.onclick=()=>{
+    if(ms.step==="finished" || confirm("Akhiri sesi moderate untuk partisipan ini?")){
+      resetModSession(); render();
+    }
+  };
+  topBar.appendChild(endBtn);
+  w.appendChild(topBar);
+
+  if(ms.step==="task"){
+    if(ms.idx>=cases.length){
+      ms.step = state.questions.length ? "interview" : "finished";
+      render(); return w;
+    }
+    const tc=cases[ms.idx];
+    const box=el("div","card p-5");
+    const meta=el("div","text-sm mb-1"); meta.style.color="var(--muted)";
+    meta.innerHTML=`Tugas ${ms.idx+1}/${cases.length} · <span class="badge">${caseCode(tc)}</span>`;
+    box.appendChild(meta);
+    box.appendChild(el("div","text-lg font-bold mb-1",esc(tc.title)));
+    if(tc.scenario) box.appendChild(el("div","mb-2 text-sm","📍 "+esc(tc.scenario)));
+    (tc.steps||[]).forEach((s,i)=>{
+      const sd=el("div","step text-sm");
+      sd.innerHTML=`<b>Langkah ${i+1}:</b> ${esc(s.input)}<br><span style="color:var(--muted)">Hasil yang diharapkan: ${esc(s.expected)}</span>`;
+      box.appendChild(sd);
+    });
+
+    const timerRow=el("div","flex items-center gap-3 flex-wrap mt-3");
+    const timerLbl=el("div","mono text-2xl font-bold",fmtTime(state.elapsed));
+    timerRow.appendChild(timerLbl);
+    const startBtn=el("button","btn", state.timerId?"Sedang berjalan...":"Mulai Tugas (Start Timer)");
+    startBtn.disabled=!!state.timerId;
+    startBtn.onclick=()=>{
+      state.timerStart=Date.now(); state.elapsed=0;
+      state.timerId=setInterval(()=>{state.elapsed=Math.floor((Date.now()-state.timerStart)/1000); timerLbl.textContent=fmtTime(state.elapsed);},1000);
+      startBtn.disabled=true; startBtn.textContent="Sedang berjalan..."; doneBtn.disabled=false;
+    };
+    const doneBtn=el("button","btn-outline","Tugas Selesai → Catat Hasil");
+    doneBtn.disabled=true;
+    doneBtn.onclick=()=>{ clearInterval(state.timerId); state.timerId=null; ms.step="seq"; render(); };
+    timerRow.append(startBtn,doneBtn);
+    box.appendChild(timerRow);
+    w.appendChild(box);
+  } else if(ms.step==="seq"){
+    const tc=cases[ms.idx];
+    w.appendChild(renderRecordingForm({
+      participant:ms.participant,
+      accessCode:"",
+      pic:ms.pic,
+      mode:"Moderated",
+      recordedBy:`Moderator (${ms.pic||state.adminUser||"Admin"})`,
+      tc,
+      elapsed:state.elapsed,
+      onSaved:()=>{
+        ms.idx++; state.elapsed=0;
+        ms.step = ms.idx>=cases.length ? (state.questions.length?"interview":"finished") : "task";
+        render();
+      }
+    }));
+  } else if(ms.step==="interview"){
+    w.appendChild(renderInterviewForm({
+      participant:ms.participant,
+      accessCode:"",
+      pic:ms.pic,
+      mode:"Moderated",
+      onSaved:()=>{ ms.step="finished"; render(); }
+    }));
+  } else {
+    const fin=el("div","card p-6 text-center");
+    fin.appendChild(el("div","text-xl font-bold mb-2","Sesi Moderate Selesai 🎉"));
+    fin.appendChild(el("div","mb-4",`Seluruh hasil testing & wawancara untuk <b>${esc(ms.participant)}</b> sudah tersimpan.`));
+    const nextP=el("button","btn","Moderate Partisipan Berikutnya");
+    nextP.onclick=()=>{ resetModSession(); render(); };
+    fin.appendChild(nextP);
+    w.appendChild(fin);
+  }
+  return w;
 }
 
 function viewAdminCases(){
@@ -557,7 +730,9 @@ function viewAdminCases(){
   form.appendChild(protoNew);
   const t=document.createElement("input"); t.placeholder="Condition / Judul tugas (contoh: User login)"; t.style.marginTop="8px";
   const sc=document.createElement("textarea"); sc.placeholder="Step Description / skenario pembuka"; sc.rows=2; sc.style.marginTop="8px";
-  const f=document.createElement("input"); f.placeholder="Link embed Figma (Share → Embed → salin URL src)"; f.style.marginTop="8px";
+  const f=document.createElement("input"); f.placeholder="Link embed Figma (paste URL atau seluruh kode <iframe>, otomatis diambil src-nya)"; f.style.marginTop="8px";
+  f.addEventListener("change",()=>{ f.value=extractFigmaSrc(f.value); });
+  f.addEventListener("paste",()=>{ setTimeout(()=>{ f.value=extractFigmaSrc(f.value); },0); });
   form.append(t,sc,f);
 
   form.appendChild(el("div","font-semibold mt-3 mb-1 text-sm","Langkah-langkah (Input Data → Expected Result)"));
@@ -591,7 +766,8 @@ function viewAdminCases(){
     const protoVal = (protoSel && protoSel.value!=="__new__") ? protoSel.value : protoNew.value.trim();
     if(!protoVal) return alert("Isi/pilih nama prototype dulu ya.");
     if(!t.value.trim()) return alert("Judul tugas (Condition) wajib diisi.");
-    state.cases=[...state.cases,{id:newId("t"),prototype:protoVal,title:t.value.trim(),scenario:sc.value.trim(),steps:draftSteps,figma:f.value.trim()}];
+    const cleanFigma=extractFigmaSrc(f.value);
+    state.cases=[...state.cases,{id:newId("t"),prototype:protoVal,title:t.value.trim(),scenario:sc.value.trim(),steps:draftSteps,figma:cleanFigma}];
     state.lastProto=protoVal;
     saveCases();
   };
@@ -769,10 +945,10 @@ async function exportTestCases(){
   state.cases.forEach(c=>{
     const code=caseCode(c);
     if(!c.steps || !c.steps.length){
-      rows.push({Prototype:c.prototype||"","Condition ID":code,Condition:c.title,"Step Description":c.scenario||"","Input Data":"","Expected Result":"","Figma Link":c.figma||""});
+      rows.push({Prototype:c.prototype||"","Condition ID":code,Condition:c.title,"Step Description":c.scenario||"","Input Data":"","Expected Result":"","Figma Link":extractFigmaSrc(c.figma)||""});
     } else {
       c.steps.forEach((s,i)=>{
-        rows.push({Prototype:i===0?(c.prototype||""):"","Condition ID":i===0?code:"",Condition:i===0?c.title:"","Step Description":i===0?(c.scenario||""):"","Input Data":s.input,"Expected Result":s.expected,"Figma Link":i===0?(c.figma||""):""});
+        rows.push({Prototype:i===0?(c.prototype||""):"","Condition ID":i===0?code:"",Condition:i===0?c.title:"","Step Description":i===0?(c.scenario||""):"","Input Data":s.input,"Expected Result":s.expected,"Figma Link":i===0?(extractFigmaSrc(c.figma)||""):""});
       });
     }
   });
