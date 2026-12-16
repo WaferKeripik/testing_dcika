@@ -549,7 +549,7 @@ function calcMetrics(rows){
   };
 }
 
-function caseCode(tc){ const g=state.cases.filter(c=>c.prototype===tc.prototype); return "TC-"+String(g.findIndex(c=>c.id===tc.id)+1).padStart(2,"0"); }
+function caseCode(tc){ if(tc.conditionId && String(tc.conditionId).trim()) return String(tc.conditionId).trim(); const g=state.cases.filter(c=>c.prototype===tc.prototype); return "TC-"+String(g.findIndex(c=>c.id===tc.id)+1).padStart(2,"0"); }
 function questionCode(q){ return "WC-"+String(state.questions.findIndex(x=>x.id===q.id)+1).padStart(2,"0"); }
 function casesForProto(proto){ return state.cases.filter(c=>c.prototype===proto); }
 function currentCases(){ return casesForProto(state.selectedPrototype); }
@@ -1407,6 +1407,7 @@ function handleImportTestCases(file){
         const norm={};
         Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
         const proto=norm["prototype"]||"";
+        const condId=norm["condition id"]||norm["id"]||norm["tc id"]||"";
         const cond=norm["condition"]||norm["judul tugas"]||norm["title"]||"";
         const desc=norm["step description"]||norm["scenario"]||norm["skenario"]||"";
         const inp=norm["input data"]||norm["input"]||"";
@@ -1419,6 +1420,7 @@ function handleImportTestCases(file){
           cur={
             id:newId("t"),
             prototype:proto||lastProto,
+            conditionId:condId,
             title:cond,
             scenario:desc,
             steps:[],
@@ -1449,21 +1451,83 @@ function handleImportTestCases(file){
         return alert("Tidak ditemukan kolom Condition / Pertanyaan yang valid pada file Excel.");
       }
 
-      const replace=confirm(
-        `Ditemukan ${importedCases.length} test case` +
-        (importedQuestions.length?` dan ${importedQuestions.length} pertanyaan wawancara`:"") +
-        `.\n\nKlik OK untuk MENGGANTI daftar yang ada sekarang, atau Cancel untuk MENAMBAHKAN ke daftar yang sudah ada.`
-      );
+      let addedCasesCount=0;
+      let skippedCasesCount=0;
+      let replacedProtos=[];
+
       if(importedCases.length){
-        state.cases = replace ? importedCases : [...state.cases, ...importedCases];
-        state.lastProto = importedCases[importedCases.length-1].prototype;
+        const importedProtos=[...new Set(importedCases.map(c=>c.prototype))];
+        const existingProtos=new Set(state.cases.map(c=>c.prototype));
+        const overlappingProtos=importedProtos.filter(p=>existingProtos.has(p));
+
+        let replaceSameProtoOnly=false;
+        if(overlappingProtos.length){
+          const keepAndAppend=confirm(
+            `Ditemukan ${importedCases.length} test case untuk "${importedProtos.join(", ")}".\n\n`+
+            `Prototype "${overlappingProtos.join(", ")}" sudah ada di sistem.\n`+
+            `• Klik OK untuk MENAMBAHKAN test case yang belum ada saja (aman, tidak menimpa data lama maupun prototype lain).\n`+
+            `• Klik Cancel untuk MEMPERBARUI isi prototype "${overlappingProtos.join(", ")}" saja (prototype lain tetap aman).`
+          );
+          replaceSameProtoOnly=!keepAndAppend;
+        }
+
+        if(replaceSameProtoOnly){
+          // Hanya ganti test case milik prototype yang sama, pertahankan SEMUA prototype lain!
+          const keptOtherProtos=state.cases.filter(c=>!overlappingProtos.includes(c.prototype));
+          state.cases=[...keptOtherProtos, ...importedCases];
+          addedCasesCount=importedCases.length;
+          replacedProtos=overlappingProtos;
+        } else {
+          // Gabungkan semua test case baru tanpa menimpa yang lama (hindari duplikat persis dalam prototype yg sama)
+          const existingKeys=new Set(
+            state.cases.map(c=>`${(c.prototype||"").toLowerCase()}||${(c.conditionId||"").toLowerCase()}||${(c.title||"").trim().toLowerCase()}`)
+          );
+          const toAppend=[];
+          importedCases.forEach(c=>{
+            const key=`${(c.prototype||"").toLowerCase()}||${(c.conditionId||"").toLowerCase()}||${(c.title||"").trim().toLowerCase()}`;
+            if(existingKeys.has(key)){
+              skippedCasesCount++;
+            } else {
+              existingKeys.add(key);
+              toAppend.push(c);
+            }
+          });
+          state.cases=[...state.cases, ...toAppend];
+          addedCasesCount=toAppend.length;
+        }
+
+        state.lastProto=importedCases[importedCases.length-1].prototype;
         saveCases();
       }
+
+      let addedQuestionsCount=0;
       if(importedQuestions.length){
-        state.questions = replace ? importedQuestions : [...state.questions, ...importedQuestions];
-        saveQuestions();
+        const existingQ=new Set(state.questions.map(q=>(q.text||"").trim().toLowerCase()));
+        const uniqueNewQ=importedQuestions.filter(q=>{
+          const k=q.text.trim().toLowerCase();
+          if(existingQ.has(k)) return false;
+          existingQ.add(k);
+          return true;
+        });
+        if(uniqueNewQ.length){
+          state.questions=[...state.questions, ...uniqueNewQ];
+          addedQuestionsCount=uniqueNewQ.length;
+          saveQuestions();
+        }
       }
-      alert(`Berhasil import ${importedCases.length} test case` + (importedQuestions.length?` & ${importedQuestions.length} pertanyaan wawancara`:"") + "!");
+
+      const allProtos=[...new Set(state.cases.map(c=>c.prototype).filter(Boolean))];
+      let msg=`✅ Import selesai! Semua prototype tersimpan terpisah tanpa saling menimpa.\n\n`;
+      if(importedCases.length){
+        msg+=`• Test case ditambahkan/diperbarui: ${addedCasesCount}`;
+        if(skippedCasesCount) msg+=` (${skippedCasesCount} sudah ada, dilewati agar tidak duplikat)`;
+        if(replacedProtos.length) msg+=` [diperbarui khusus: ${replacedProtos.join(", ")}]`;
+        msg+=`\n• Total test case tersimpan: ${state.cases.length} (${allProtos.length} prototype: ${allProtos.join(", ")})\n`;
+      }
+      if(importedQuestions.length){
+        msg+=`• Pertanyaan wawancara baru ditambahkan: ${addedQuestionsCount} (total: ${state.questions.length})\n`;
+      }
+      alert(msg);
     }catch(err){
       console.error(err);
       alert("Gagal membaca file Excel. Pastikan format file .xlsx/.xls/.csv valid.");
@@ -1522,8 +1586,26 @@ function viewAdminCases(){
 
   const groups={};
   state.cases.forEach((c,idx)=>{(groups[c.prototype||"Tanpa Prototype"]=groups[c.prototype||"Tanpa Prototype"]||[]).push({c,idx});});
-  Object.entries(groups).forEach(([proto,items])=>{
-    w.appendChild(el("div","font-bold text-base mt-4 mb-2",esc(proto)));
+  const protoEntries=Object.entries(groups);
+  if(protoEntries.length){
+    const summaryBar=el("div","card p-3.5 mb-4 flex items-center justify-between gap-2 flex-wrap text-xs");
+    summaryBar.innerHTML=`<div class="font-semibold">📚 Prototype Tersimpan (${protoEntries.length} versi · total ${state.cases.length} test case):</div>`+
+      `<div class="flex gap-2 flex-wrap">`+protoEntries.map(([p,arr])=>`<span class="badge">${esc(p)}: ${arr.length} TC</span>`).join("")+`</div>`;
+    w.appendChild(summaryBar);
+  }
+  protoEntries.forEach(([proto,items])=>{
+    const pHead=el("div","flex items-center justify-between gap-2 flex-wrap mt-5 mb-2");
+    pHead.appendChild(el("div","font-bold text-base",`${esc(proto)} <span class="badge ml-1">${items.length} Test Case</span>`));
+    const delProtoBtn=el("button","btn-outline text-xs","🗑 Hapus Semua TC Versi Ini");
+    delProtoBtn.onclick=()=>{
+      if(confirm(`Hapus semua ${items.length} test case milik "${proto}"? (Test case milik prototype lain tetap aman)`)){
+        if(state.editingCaseId && items.some(x=>x.c.id===state.editingCaseId)) state.editingCaseId=null;
+        state.cases=state.cases.filter(c=>(c.prototype||"Tanpa Prototype")!==proto);
+        saveCases();
+      }
+    };
+    pHead.appendChild(delProtoBtn);
+    w.appendChild(pHead);
     items.forEach(({c,idx})=>{
       const row=el("div","card p-4 flex items-center justify-between gap-3 mb-2.5 flex-wrap");
       const figmaTag = extractFigmaSrc(c.figma) ? ` · <span class="badge">Figma ✔</span>` : "";
@@ -1670,10 +1752,13 @@ function handleImportTesting1Excel(file){
       const existingMatch=state.results.filter(r=>targetProtos.includes(r.prototype));
       let replace=false;
       if(existingMatch.length){
-        replace=confirm(
+        const appendOnly=confirm(
           `Ditemukan ${imported.length} baris data untuk "${targetProtos.join(", ")}".\n\n`+
-          `Sudah ada ${existingMatch.length} data lama untuk versi ini. Klik OK untuk MENGGANTI data versi tersebut, atau Cancel untuk MENAMBAHKAN.`
+          `Sudah ada ${existingMatch.length} data untuk versi ini.\n`+
+          `• Klik OK untuk MENAMBAHKAN ke data yang sudah ada (aman, tidak menimpa).\n`+
+          `• Klik Cancel untuk MENGGANTI data versi "${targetProtos.join(", ")}" saja (versi lain tetap aman).`
         );
+        replace=!appendOnly;
       }
 
       if(replace){
