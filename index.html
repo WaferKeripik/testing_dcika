@@ -19,22 +19,32 @@ body{background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,
 .card{background:var(--surf);border:1px solid var(--border);border-radius:14px}
 .btn{background:var(--brand);color:#fff;border-radius:10px;padding:.6rem 1.1rem;font-weight:600;border:none;cursor:pointer}
 .btn:hover{opacity:.9}
+.btn:disabled{opacity:.5;cursor:not-allowed}
 .btn-outline{background:transparent;border:1px solid var(--border);color:var(--text);border-radius:10px;padding:.4rem .9rem;cursor:pointer;font-size:.85rem}
-.btn-danger{background:#b3453c}
+.btn-outline:hover{border-color:var(--brand)}
+.btn-danger{background:#b3453c;border:none;cursor:pointer}
 input,textarea,select{background:var(--surf);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.5rem .7rem;width:100%}
 .mono{font-variant-numeric:tabular-nums}
 table{border-collapse:collapse;width:100%}
 th,td{border-bottom:1px solid var(--border);padding:.5rem .6rem;text-align:left;font-size:.85rem}
 .tab{padding:.5rem 1rem;border-radius:10px;cursor:pointer;color:var(--muted);font-weight:600}
 .tab.active{background:var(--brand);color:#fff}
-.badge{display:inline-block;background:var(--border);color:var(--text);border-radius:6px;padding:.1rem .5rem;font-size:.72rem;font-weight:600}
+.badge{display:inline-block;background:var(--border);color:var(--text);border-radius:6px;padding:.15rem .5rem;font-size:.72rem;font-weight:600}
+.badge-ok{background:rgba(122,155,110,.2);color:#3f6234}
+.badge-warn{background:rgba(180,117,60,.2);color:#8a4f1d}
+.badge-muted{background:var(--bg);color:var(--muted);border:1px solid var(--border)}
+@media (prefers-color-scheme:dark){
+  .badge-ok{color:#a8d598}
+  .badge-warn{color:#f0b882}
+}
 .pill{border-radius:10px;padding:.5rem 1rem;cursor:pointer;border:1px solid var(--border)}
 .pill.on{background:var(--brand2);color:#fff;border-color:var(--brand2)}
 .step{border-left:3px solid var(--brand);padding:.4rem .7rem;margin-bottom:.4rem;background:var(--bg);border-radius:6px}
+.kpi-box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:.75rem}
 </style>
 </head>
 <body>
-<div id="app" class="max-w-3xl mx-auto p-4"></div>
+<div id="app" class="max-w-4xl mx-auto p-4"></div>
 <script>
 let downloads=null;
 window.claude?.use && window.claude.use("downloads").then(d=>downloads=d);
@@ -60,6 +70,7 @@ try{
 /* ====== Akun & kode akses ====== */
 const ADMIN_ACCOUNTS=[{user:"nabila",pass:"admin01"},{user:"felisha",pass:"admin02"},{user:"azizah",pass:"admin03"}];
 const PARTICIPANT_PASSWORDS=["cust01","cust02","cust03","cust04","cust05","cust06","cust07","cust08"];
+const DEFAULT_BASELINE_NAME="Testing 1 (Website Lama)";
 
 const KEY_CASES="dcika_utk_cases", KEY_RESULTS="dcika_utk_results", KEY_QUESTIONS="dcika_utk_questions", KEY_INTERVIEW="dcika_utk_interview", KEY_CODES="dcika_utk_codes";
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
@@ -85,11 +96,11 @@ let state={
   showGuide:false,
   codeOwners: load(KEY_CODES,{}),
   cases: load(KEY_CASES,[
-    {id:"t1",prototype:"Prototype A",title:"User login",scenario:"Buka website D'Cika >> Menu: Login",
+    {id:"t1",prototype:"Prototype A",title:"User login",scenario:"Buka website D'Cika, temukan menu masuk akun, lalu masuk menggunakan akun yang sudah terdaftar.",
       steps:[{input:"Klik \"Login/Sign In\"",expected:"Tester menemukan tombol login dan berhasil mengakses menu login/sign up"},
              {input:"Mengisi & mensubmit field register/login",expected:"Tester dapat mengisi dan mensubmit field dengan benar"}],
       figma:""},
-    {id:"t2",prototype:"Prototype A",title:"Melakukan pemesanan",scenario:"Buka website D'Cika >> Menu: Home >> Shop >> Add to cart",
+    {id:"t2",prototype:"Prototype A",title:"Melakukan pemesanan",scenario:"Pilih produk kue yang diinginkan pada halaman katalog, masukkan ke keranjang, lalu selesaikan konfirmasi pesanan.",
       steps:[{input:"Menekan tombol \"Add to cart\" pada produk pilihan",expected:"Produk berhasil masuk ke keranjang"},
              {input:"Men-confirm order",expected:"Tester berhasil melakukan konfirmasi order"}],
       figma:""}
@@ -110,6 +121,9 @@ let state={
   editingCaseId:null,
   editingResultId:null,
   editingInterviewId:null,
+  showManualT1Form:false,
+  compareBefore:null,
+  compareAfter:null,
   lastProto:null
 };
 
@@ -118,6 +132,16 @@ function saveCases(){ if(fbReady){ fbDb.collection("config").doc("cases").set({l
 function saveQuestions(){ if(fbReady){ fbDb.collection("config").doc("questions").set({list:state.questions}); } else { save(KEY_QUESTIONS,state.questions); render(); } }
 function saveCodeOwners(){ if(fbReady){ fbDb.collection("config").doc("codeOwners").set({map:state.codeOwners}); } else { save(KEY_CODES,state.codeOwners); } }
 function addResult(rec){ if(fbReady){ fbDb.collection("results").doc(rec.id).set(rec); } else { state.results=[...state.results,rec]; save(KEY_RESULTS,state.results); } }
+function addResultsBulk(recs){
+  if(!recs.length) return;
+  if(fbReady){
+    recs.forEach(rec=>fbDb.collection("results").doc(rec.id).set(rec));
+  } else {
+    state.results=[...state.results,...recs];
+    save(KEY_RESULTS,state.results);
+    render();
+  }
+}
 function updateResult(id,patch){ if(fbReady){ fbDb.collection("results").doc(id).update(patch); } else { state.results=state.results.map(r=>r.id===id?{...r,...patch}:r); save(KEY_RESULTS,state.results); render(); } }
 function addInterview(rec){ if(fbReady){ fbDb.collection("interview").doc(rec.id).set(rec); } else { state.interview=[...state.interview,rec]; save(KEY_INTERVIEW,state.interview); } }
 function updateInterview(id,patch){ if(fbReady){ fbDb.collection("interview").doc(id).update(patch); } else { state.interview=state.interview.map(r=>r.id===id?{...r,...patch}:r); save(KEY_INTERVIEW,state.interview); render(); } }
@@ -138,6 +162,15 @@ function deleteParticipantData(name){
     state.results=state.results.filter(r=>r.participant!==name);
     state.interview=state.interview.filter(r=>r.participant!==name);
     save(KEY_RESULTS,state.results); save(KEY_INTERVIEW,state.interview); render();
+  }
+}
+function deletePrototypeResults(protoName){
+  if(fbReady){
+    state.results.filter(r=>r.prototype===protoName).forEach(r=>fbDb.collection("results").doc(r.id).delete());
+  } else {
+    state.results=state.results.filter(r=>r.prototype!==protoName);
+    save(KEY_RESULTS,state.results);
+    render();
   }
 }
 function deleteAllParticipantData(){
@@ -218,14 +251,71 @@ function render(){
 
 function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function fmtTime(s){const m=Math.floor(s/60),sec=s%60;return `${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}`;}
+function fmtTime(s){
+  if(s==null || s==="" || isNaN(Number(s))) return "-";
+  const secNum=Math.max(0,Math.round(Number(s)));
+  const m=Math.floor(secNum/60),sec=secNum%60;
+  return `${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}`;
+}
+
+/* ====== STATUS, TSR & METRIK HELPER (termasuk Blocked & N/A) ====== */
+function isExcludedStatus(s){ return s==="blocked" || s==="na"; }
+
 function statusLabel(s){
   if(s==="success") return "✅ Success";
   if(s==="partial") return "🟡 Partial Success";
   if(s==="fail") return "❌ Fail";
+  if(s==="blocked") return "🚫 Blocked (Error Teknis)";
+  if(s==="na") return "➖ N/A (Tidak Ada Fitur)";
   return "-";
 }
-function tsrOf(s){ return s==="success"?1:(s==="partial"?0.5:0); }
+
+function tsrOf(s){
+  if(s==="success") return 1;
+  if(s==="partial") return 0.5;
+  if(s==="fail") return 0;
+  if(isExcludedStatus(s)) return null;
+  return 0;
+}
+
+function effectiveTsr(r){
+  if(isExcludedStatus(r.status)) return null;
+  if(r.tsr===null || r.tsr===undefined || r.tsr==="") return tsrOf(r.status);
+  const n=Number(r.tsr);
+  return isNaN(n) ? tsrOf(r.status) : n;
+}
+
+function calcMetrics(rows){
+  const validTsrRows = rows.filter(r => effectiveTsr(r) !== null);
+  const avgTsr = validTsrRows.length
+    ? validTsrRows.reduce((a,r)=>a+effectiveTsr(r),0)/validTsrRows.length
+    : null;
+
+  const validSeqRows = rows.filter(r => !isExcludedStatus(r.status) && r.seq!=null && r.seq!=="" && Number(r.seq)>0);
+  const avgSeq = validSeqRows.length
+    ? validSeqRows.reduce((a,r)=>a+Number(r.seq),0)/validSeqRows.length
+    : null;
+
+  const validDurRows = rows.filter(r => !isExcludedStatus(r.status) && r.durationSec!=null && r.durationSec!=="" && !isNaN(Number(r.durationSec)));
+  const avgDur = validDurRows.length
+    ? Math.round(validDurRows.reduce((a,r)=>a+Number(r.durationSec),0)/validDurRows.length)
+    : null;
+
+  const blockedCount = rows.filter(r=>r.status==="blocked").length;
+  const naCount = rows.filter(r=>r.status==="na").length;
+
+  return {
+    total: rows.length,
+    validCount: validTsrRows.length,
+    blockedCount,
+    naCount,
+    excludedCount: blockedCount + naCount,
+    avgTsr,
+    avgSeq,
+    avgDur
+  };
+}
+
 function caseCode(tc){ const g=state.cases.filter(c=>c.prototype===tc.prototype); return "TC-"+String(g.findIndex(c=>c.id===tc.id)+1).padStart(2,"0"); }
 function questionCode(q){ return "WC-"+String(state.questions.findIndex(x=>x.id===q.id)+1).padStart(2,"0"); }
 function casesForProto(proto){ return state.cases.filter(c=>c.prototype===proto); }
@@ -283,11 +373,11 @@ function viewLogin(){
       <li>Pilih prototype yang akan diuji, lalu isi nama/kode partisipan dan kode akses yang diberikan peneliti.</li>
       <li>Pilih jenis sesi sesuai arahan peneliti:
         <ul class="list-disc ml-5 mt-1">
-          <li><b>Moderated (didampingi peneliti):</b> Kamu hanya membaca daftar tugas dan menjalankan prototype yang dibagikan peneliti. Waktu, status, dan penilaian dicatat oleh peneliti di layar Admin.</li>
-          <li><b>Unmoderated (mandiri):</b> Prototype Figma tampil langsung di layar ini, dan kamu menekan tombol timer, menilai status tugas, skor SEQ, serta menjawab wawancara secara mandiri.</li>
+          <li><b>Moderated (didampingi peneliti):</b> Kamu hanya membaca skenario tugas dan menjalankan prototype yang dibagikan peneliti. Waktu, status, dan penilaian dicatat oleh peneliti di layar Admin.</li>
+          <li><b>Unmoderated (mandiri):</b> Prototype Figma tampil langsung di layar ini. Baca skenario tugas, tekan tombol timer, selesaikan tugas secara mandiri pada prototype, lalu isi penilaian dan wawancara.</li>
         </ul>
       </li>
-      <li>Ikuti instruksi setiap tugas secara berurutan hingga selesai.</li>
+      <li>Selesaikan setiap skenario tugas secara berurutan tanpa panduan langkah demi langkah agar pengujian berjalan alami.</li>
     </ol>`;
     w.appendChild(g);
   }
@@ -330,7 +420,7 @@ function viewLogin(){
   });
   card.appendChild(modeRow);
 
-  const hint=el("div","text-xs mb-4 mt-2","Moderated: kamu hanya melihat instruksi tugas (pencatatan dilakukan admin di layar Moderator). Unmoderated: prototype muncul di sini & kamu mengisi hasil sendiri.");
+  const hint=el("div","text-xs mb-4 mt-2","Moderated: kamu hanya melihat skenario tugas (pencatatan dilakukan admin di layar Moderator). Unmoderated: prototype muncul di sini & kamu mengisi hasil sendiri.");
   hint.style.color="var(--muted)";
   card.appendChild(hint);
 
@@ -374,13 +464,16 @@ function viewTask(){
   metaLine.style.color="var(--muted)";
   metaLine.innerHTML=`Tester: <b style="color:var(--text)">${esc(state.participant)}</b> · Tugas ${state.idx+1}/${cases.length} · <span class="badge">${caseCode(tc)}</span> · <span class="badge">${esc(state.sessionMode)}</span>`+(tc.prototype?` · <span class="badge">${esc(tc.prototype)}</span>`:"");
   top.appendChild(metaLine);
-  top.appendChild(el("div","text-lg font-bold mb-1",esc(tc.title)));
-  if(tc.scenario) top.appendChild(el("div","mb-2 text-sm","📍 "+esc(tc.scenario)));
-  (tc.steps||[]).forEach((s,i)=>{
-    const sd=el("div","step text-sm");
-    sd.innerHTML=`<b>Langkah ${i+1}:</b> ${esc(s.input)}<br><span style="color:var(--muted)">Hasil yang diharapkan: ${esc(s.expected)}</span>`;
-    top.appendChild(sd);
-  });
+  top.appendChild(el("div","text-lg font-bold mb-2",esc(tc.title)));
+
+  /* HANYA SCENARIO YANG DITAMPILKAN KE PARTISIPAN (Steps & Expected Result disembunyikan agar findability valid) */
+  const scenBox=el("div","step text-sm mb-3");
+  if(tc.scenario){
+    scenBox.innerHTML=`<b>📍 Skenario Tugas:</b><br>${esc(tc.scenario)}`;
+  } else {
+    scenBox.innerHTML=`<b>📍 Skenario Tugas:</b><br>Selesaikan tugas <b>${esc(tc.title)}</b> secara mandiri pada prototype.`;
+  }
+  top.appendChild(scenBox);
 
   if(isUnmod){
     const timerRow=el("div","flex items-center gap-3 flex-wrap mt-2");
@@ -441,46 +534,103 @@ function renderRecordingForm({participant,accessCode,pic,mode,recordedBy,tc,elap
   w.appendChild(sub);
 
   w.appendChild(el("div","font-semibold mb-1","Status penyelesaian tugas (Task Success Rate)"));
-  const legend=el("div","text-xs mb-2","1 = Success (berhasil tanpa bantuan) · 0.5 = Partial Success (berhasil tapi sempat nyasar/butuh bantuan kecil) · 0 = Fail (menyerah/salah halaman)");
+  const legend=el("div","text-xs mb-2 leading-relaxed");
   legend.style.color="var(--muted)";
+  legend.innerHTML=`
+    <b>1 = Success</b> (berhasil tanpa bantuan) ·
+    <b>0.5 = Partial Success</b> (berhasil tapi sempat nyasar/butuh bantuan kecil) ·
+    <b>0 = Fail</b> (gagal/menyerah karena UX)<br>
+    <b>Blocked</b> (terkendala error/bug teknis sistem) ·
+    <b>N/A</b> (fitur tidak tersedia di versi ini) — <i>keduanya otomatis dikecualikan dari rata-rata TSR</i>`;
   w.appendChild(legend);
-  const statusRow=el("div","flex gap-2 mb-4 flex-wrap");
+
+  const statusRow=el("div","flex gap-2 mb-3 flex-wrap");
   let status=null;
-  [["success","Success (1)"],["partial","Partial Success (0.5)"],["fail","Fail (0)"]].forEach(([val,label])=>{
+  let picked=null;
+
+  const exclNotice=el("div","step text-xs mb-3 hidden");
+  exclNotice.innerHTML="ℹ️ <b>Status Dikecualikan (Blocked / N/A):</b> Tugas ini tidak akan dihitung ke dalam rata-rata TSR, SEQ, maupun Durasi. Skor SEQ di bawah bersifat opsional.";
+
+  const statusOptions=[
+    ["success","✅ Success (1)","#7a9b6e"],
+    ["partial","🟡 Partial Success (0.5)","#b4753c"],
+    ["fail","❌ Fail (0)","#b3453c"],
+    ["blocked","🚫 Blocked (Error Teknis)","#5b6472"],
+    ["na","➖ N/A (Fitur Tidak Ada)","#6b7280"]
+  ];
+
+  statusOptions.forEach(([val,label,bg])=>{
     const b=el("button","btn-outline",label);
-    b.onclick=()=>{status=val; [...statusRow.children].forEach(c=>{c.style.background="transparent";c.style.color="var(--text)";}); b.style.background="var(--brand2)"; b.style.color="#fff";};
+    b.onclick=()=>{
+      status=val;
+      [...statusRow.children].forEach(c=>{c.style.background="transparent";c.style.color="var(--text)";c.style.borderColor="var(--border)";});
+      b.style.background=bg; b.style.color="#fff"; b.style.borderColor=bg;
+      if(isExcludedStatus(val)){
+        exclNotice.classList.remove("hidden");
+      } else {
+        exclNotice.classList.add("hidden");
+      }
+    };
     statusRow.appendChild(b);
   });
   w.appendChild(statusRow);
+  w.appendChild(exclNotice);
 
   w.appendChild(el("div","font-semibold mb-2","Actual Result / Catatan"));
   const notes=document.createElement("textarea");
-  notes.rows=2; notes.placeholder="Isi jika hasil aktual berbeda dari hasil yang diharapkan...";
+  notes.rows=2; notes.placeholder="Isi jika hasil aktual berbeda, detail kendala teknis (Blocked), atau alasan N/A...";
   w.appendChild(notes);
 
   w.appendChild(el("div","font-semibold mt-4 mb-1","Single Ease Question (SEQ)"));
-  const seqDesc=el("div","mb-2","Seberapa mudah atau sulit tugas yang baru saja diselesaikan?");
+  const seqDesc=el("div","mb-2 text-sm","Seberapa mudah atau sulit tugas yang baru saja diselesaikan? (Opsional jika status Blocked / N/A)");
   seqDesc.style.color="var(--muted)";
   w.appendChild(seqDesc);
-  const scale=el("div","flex gap-2 mb-2 flex-wrap");
-  let picked=null;
+  const scale=el("div","flex gap-2 mb-2 flex-wrap items-center");
   for(let i=1;i<=7;i++){
     const b=el("button","btn-outline mono","" + i);
-    b.onclick=()=>{picked=i; [...scale.children].forEach(c=>c.style.background="transparent"); b.style.background="var(--brand)"; b.style.color="#fff";};
+    b.onclick=()=>{
+      picked=i;
+      [...scale.querySelectorAll("[data-seq]")].forEach(c=>{c.style.background="transparent";c.style.color="var(--text)";});
+      b.style.background="var(--brand)"; b.style.color="#fff";
+    };
+    b.dataset.seq=i;
     scale.appendChild(b);
   }
+  const clearSeq=el("button","btn-outline text-xs","Reset SEQ");
+  clearSeq.onclick=()=>{
+    picked=null;
+    [...scale.querySelectorAll("[data-seq]")].forEach(c=>{c.style.background="transparent";c.style.color="var(--text)";});
+  };
+  scale.appendChild(clearSeq);
   w.appendChild(scale);
   const lblRow=el("div","flex justify-between text-xs mb-4");
   lblRow.style.color="var(--muted)";
-  lblRow.innerHTML="<span>Sangat Sulit</span><span>Sangat Mudah</span>";
+  lblRow.innerHTML="<span>Sangat Sulit (1)</span><span>Sangat Mudah (7)</span>";
   w.appendChild(lblRow);
+
   const submit=el("button","btn","Simpan & Lanjut");
   submit.onclick=()=>{
     if(!status) return alert("Pilih status penyelesaian tugas dulu ya.");
-    if(!picked) return alert("Pilih skor SEQ 1-7 dulu ya.");
-    const rec={id:newId("r"),participant,accessCode:accessCode||"",pic:pic||"",mode,
-      recordedBy,prototype:tc.prototype||"",conditionId:caseCode(tc),testCaseId:tc.id,testCaseTitle:tc.title,durationSec:elapsed,
-      status,tsr:tsrOf(status),notes:notes.value.trim(),seq:picked,timestamp:new Date().toISOString()};
+    const excl=isExcludedStatus(status);
+    if(!excl && !picked) return alert("Pilih skor SEQ 1-7 dulu ya.");
+    const rec={
+      id:newId("r"),
+      participant,
+      accessCode:accessCode||"",
+      pic:pic||"",
+      mode,
+      recordedBy,
+      prototype:tc.prototype||"",
+      conditionId:caseCode(tc),
+      testCaseId:tc.id,
+      testCaseTitle:tc.title,
+      durationSec: excl && elapsed===0 ? null : elapsed,
+      status,
+      tsr:tsrOf(status),
+      notes:notes.value.trim(),
+      seq:picked||null,
+      timestamp:new Date().toISOString()
+    };
     addResult(rec);
     onSaved();
   };
@@ -593,7 +743,7 @@ function viewAdminModerate(){
   if(!ms){
     const card=el("div","card p-6");
     card.appendChild(el("div","text-lg font-bold mb-1","Mulai Sesi Moderated Testing"));
-    const sub=el("div","text-sm mb-4","Khusus layar Admin/Moderator untuk mengukur timer, status TSR, SEQ, catatan, dan wawancara saat mendampingi partisipan.");
+    const sub=el("div","text-sm mb-4","Khusus layar Admin/Moderator untuk mengukur timer, status TSR (termasuk Blocked & N/A), SEQ, catatan, dan wawancara saat mendampingi partisipan.");
     sub.style.color="var(--muted)";
     card.appendChild(sub);
 
@@ -659,7 +809,7 @@ function viewAdminModerate(){
     const tc=cases[ms.idx];
     const box=el("div","card p-5");
     const meta=el("div","text-sm mb-1"); meta.style.color="var(--muted)";
-    meta.innerHTML=`Tugas ${ms.idx+1}/${cases.length} · <span class="badge">${caseCode(tc)}</span>`;
+    meta.innerHTML=`Tugas ${ms.idx+1}/${cases.length} · <span class="badge">${caseCode(tc)}</span> · <span class="badge badge-warn">Panduan Moderator (Tidak tampil di layar Tester)</span>`;
     box.appendChild(meta);
     box.appendChild(el("div","text-lg font-bold mb-1",esc(tc.title)));
     if(tc.scenario) box.appendChild(el("div","mb-2 text-sm","📍 "+esc(tc.scenario)));
@@ -677,11 +827,10 @@ function viewAdminModerate(){
     startBtn.onclick=()=>{
       state.timerStart=Date.now(); state.elapsed=0;
       state.timerId=setInterval(()=>{state.elapsed=Math.floor((Date.now()-state.timerStart)/1000); timerLbl.textContent=fmtTime(state.elapsed);},1000);
-      startBtn.disabled=true; startBtn.textContent="Sedang berjalan..."; doneBtn.disabled=false;
+      startBtn.disabled=true; startBtn.textContent="Sedang berjalan...";
     };
-    const doneBtn=el("button","btn-outline","Tugas Selesai → Catat Hasil");
-    doneBtn.disabled=true;
-    doneBtn.onclick=()=>{ clearInterval(state.timerId); state.timerId=null; ms.step="seq"; render(); };
+    const doneBtn=el("button","btn-outline","Catat Hasil Tugas →");
+    doneBtn.onclick=()=>{ if(state.timerId){ clearInterval(state.timerId); state.timerId=null; } ms.step="seq"; render(); };
     timerRow.append(startBtn,doneBtn);
     box.appendChild(timerRow);
     w.appendChild(box);
@@ -724,7 +873,7 @@ function viewAdminModerate(){
 function buildCaseForm({titleText,initialCase,submitLabel,onSave,onCancel}){
   const form=el("div","card p-4 mb-4");
   form.appendChild(el("div","font-bold mb-2",titleText));
-  const hint=el("div","text-xs mb-2","Satu prototype bisa punya banyak test case, dan satu test case bisa punya beberapa langkah (Input Data → Expected Result).");
+  const hint=el("div","text-xs mb-2","Catatan: Partisipan hanya akan melihat Judul Tugas & Step Description (Skenario). Langkah (Input Data → Expected Result) hanya tampil di layar Admin/Moderator.");
   hint.style.color="var(--muted)";
   form.appendChild(hint);
 
@@ -750,7 +899,7 @@ function buildCaseForm({titleText,initialCase,submitLabel,onSave,onCancel}){
   t.style.marginTop="8px";
 
   const sc=document.createElement("textarea");
-  sc.placeholder="Step Description / skenario pembuka";
+  sc.placeholder="Step Description / Skenario tugas yang dibaca partisipan (hindari membocorkan letak tombol/jawaban)";
   sc.rows=2;
   sc.value=initialCase?.scenario||"";
   sc.style.marginTop="8px";
@@ -763,7 +912,7 @@ function buildCaseForm({titleText,initialCase,submitLabel,onSave,onCancel}){
   f.addEventListener("paste",()=>{ setTimeout(()=>{ f.value=extractFigmaSrc(f.value); },0); });
   form.append(t,sc,f);
 
-  form.appendChild(el("div","font-semibold mt-3 mb-1 text-sm","Langkah-langkah (Input Data → Expected Result)"));
+  form.appendChild(el("div","font-semibold mt-3 mb-1 text-sm","Langkah-langkah Evaluasi Moderator (Input Data → Expected Result)"));
   const stepsList=el("div","mb-2");
   form.appendChild(stepsList);
   let draftSteps=(initialCase?.steps||[]).map(s=>({...s}));
@@ -947,7 +1096,7 @@ function viewAdminCases(){
     items.forEach(({c,idx})=>{
       const row=el("div","card p-3 flex items-center justify-between gap-2 mb-2 flex-wrap");
       const figmaTag = extractFigmaSrc(c.figma) ? ` · <span class="badge">Figma ✔</span>` : "";
-      row.appendChild(el("div","",`<span class="badge">${caseCode(c)}</span> <b>${esc(c.title)}</b>${figmaTag}<br><span style="color:var(--muted);font-size:.85rem">${esc(c.scenario||"")} · ${(c.steps||[]).length} langkah</span>`));
+      row.appendChild(el("div","",`<span class="badge">${caseCode(c)}</span> <b>${esc(c.title)}</b>${figmaTag}<br><span style="color:var(--muted);font-size:.85rem">${esc(c.scenario||"")} · ${(c.steps||[]).length} langkah (hanya moderator)</span>`));
       const actRow=el("div","flex gap-2 items-center");
       const editBtn=el("button","btn-outline","✏️ Edit");
       editBtn.onclick=()=>{ state.editingCaseId=c.id; render(); window.scrollTo({top:0,behavior:"smooth"}); };
@@ -991,22 +1140,435 @@ function viewAdminQuestions(){
   return w;
 }
 
+/* ==================== IMPORT & PERBANDINGAN TESTING 1 (BEFORE vs AFTER) ==================== */
+function parseStatusValue(rawStatus, rawTsr){
+  const s=String(rawStatus??"").trim().toLowerCase();
+  const t=String(rawTsr??"").trim().toLowerCase();
+  if(s.includes("block") || s.includes("error") || s.includes("rusak") || t==="blocked") return "blocked";
+  if(s==="n/a" || s==="na" || s.includes("tidak ada") || s.includes("not applicable") || t==="n/a" || t==="na") return "na";
+  if(s.includes("partial") || s==="0.5" || s==="0,5" || t==="0.5" || t==="0,5") return "partial";
+  if(s.includes("success") || s.includes("berhasil") || s==="1" || t==="1") return "success";
+  if(s.includes("fail") || s.includes("gagal") || s==="0" || t==="0") return "fail";
+  return "fail";
+}
+
+function parseDurationSeconds(raw){
+  if(raw===null || raw===undefined || raw==="") return null;
+  if(typeof raw==="number" && !isNaN(raw)) return Math.round(raw);
+  const str=String(raw).trim();
+  if(!str || str==="-" || str.toLowerCase()==="n/a") return null;
+  if(str.includes(":")){
+    const parts=str.split(":").map(Number);
+    if(parts.length===2 && !isNaN(parts[0]) && !isNaN(parts[1])) return parts[0]*60 + parts[1];
+    if(parts.length===3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) return parts[0]*3600 + parts[1]*60 + parts[2];
+  }
+  const num=Number(str.replace(/[^\d.]/g,""));
+  return isNaN(num) ? null : Math.round(num);
+}
+
+function handleImportTesting1Excel(file){
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=(e)=>{
+    try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"});
+      const sheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("hasil") || n.toLowerCase().includes("testing") || n.toLowerCase().includes("result")) || wb.SheetNames[0];
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{defval:""});
+      if(!rows.length) return alert("Sheet hasil testing pada file Excel kosong.");
+
+      const imported=[];
+      rows.forEach((row,idx)=>{
+        const norm={};
+        Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=row[k]; });
+        const pick=(keys)=>{
+          for(const k of keys){
+            if(norm[k]!==undefined && String(norm[k]).trim()!=="") return String(norm[k]).trim();
+          }
+          return "";
+        };
+
+        const condId=pick(["condition id","id","task id","kode","tc id"]);
+        const title=pick(["condition","tugas","task","test case","test case title","judul tugas"]);
+        const participant=pick(["partisipan","participant","tester","responden","nama"]) || `P0${(idx%8)+1}`;
+        const rawStatus=pick(["status","hasil","result","status (tsr)"]);
+        const rawTsr=pick(["tsr (0/0.5/1)","tsr","skor tsr"]);
+        const rawDur=pick(["time on task (detik)","durasi (detik)","durasi","duration","waktu (detik)","time on task (mm:ss)","time on task"]);
+        const rawSeq=pick(["seq (1-7)","seq","skor seq"]);
+        const notes=pick(["actual result / catatan","catatan","notes","actual result","keterangan"]);
+        const proto=pick(["prototype","versi","version"]) || DEFAULT_BASELINE_NAME;
+        const pic=pick(["pic","moderator"]);
+        const mode=pick(["mode","mode sesi"]) || "Moderated";
+
+        if(!title && !condId) return;
+
+        const status=parseStatusValue(rawStatus,rawTsr);
+        const excl=isExcludedStatus(status);
+        const durSec=parseDurationSeconds(rawDur);
+        const seqNum=rawSeq && !isNaN(Number(rawSeq)) && Number(rawSeq)>0 ? Number(rawSeq) : null;
+
+        imported.push({
+          id:newId("t1"),
+          participant,
+          accessCode:"",
+          pic,
+          mode,
+          recordedBy:"Import Excel (Testing 1)",
+          prototype:proto,
+          conditionId:condId || `TC-${String(idx+1).padStart(2,"0")}`,
+          testCaseId:"",
+          testCaseTitle:title || condId,
+          durationSec: excl && !durSec ? null : durSec,
+          status,
+          tsr:tsrOf(status),
+          notes,
+          seq: seqNum,
+          timestamp:new Date().toISOString()
+        });
+      });
+
+      if(!imported.length){
+        return alert("Tidak ditemukan baris data valid. Pastikan ada kolom Condition / Tugas dan Status / TSR.");
+      }
+
+      const targetProtos=[...new Set(imported.map(r=>r.prototype))];
+      const existingMatch=state.results.filter(r=>targetProtos.includes(r.prototype));
+      let replace=false;
+      if(existingMatch.length){
+        replace=confirm(
+          `Ditemukan ${imported.length} baris data untuk "${targetProtos.join(", ")}".\n\n`+
+          `Sudah ada ${existingMatch.length} data lama untuk versi ini. Klik OK untuk MENGGANTI data versi tersebut, atau Cancel untuk MENAMBAHKAN.`
+        );
+      }
+
+      if(replace){
+        targetProtos.forEach(p=>deletePrototypeResults(p));
+        setTimeout(()=>addResultsBulk(imported),150);
+      } else {
+        addResultsBulk(imported);
+      }
+      state.compareBefore=targetProtos[0];
+      alert(`Berhasil mengimpor ${imported.length} data (${targetProtos.join(", ")}) untuk perbandingan Before-After!`);
+    }catch(err){
+      console.error(err);
+      alert("Gagal membaca file Excel Testing 1. Pastikan format .xlsx/.xls/.csv valid.");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function downloadTesting1Template(){
+  const baseCases = state.cases.length ? state.cases : [
+    {prototype:"Prototype A",title:"User login"},
+    {prototype:"Prototype A",title:"Melakukan pemesanan"}
+  ];
+  const uniqueTasks=[];
+  const seen=new Set();
+  baseCases.forEach(c=>{
+    const key=(c.title||"").toLowerCase();
+    if(!seen.has(key)){
+      seen.add(key);
+      uniqueTasks.push({code:caseCode(c),title:c.title});
+    }
+  });
+
+  const sampleRows=[];
+  ["P01","P02"].forEach((p,pIdx)=>{
+    uniqueTasks.forEach((t,tIdx)=>{
+      sampleRows.push({
+        "Prototype": DEFAULT_BASELINE_NAME,
+        "Condition ID": t.code,
+        "Condition": t.title,
+        "Partisipan": p,
+        "Status": pIdx===0 && tIdx===0 ? "Partial Success" : (pIdx===1 && tIdx===uniqueTasks.length-1 ? "Blocked" : "Success"),
+        "TSR (0/0.5/1)": pIdx===0 && tIdx===0 ? 0.5 : (pIdx===1 && tIdx===uniqueTasks.length-1 ? "N/A" : 1),
+        "Time on Task (detik)": pIdx===1 && tIdx===uniqueTasks.length-1 ? "" : 45 + tIdx*15,
+        "SEQ (1-7)": pIdx===1 && tIdx===uniqueTasks.length-1 ? "" : 4 + (pIdx%2),
+        "Actual Result / Catatan": pIdx===1 && tIdx===uniqueTasks.length-1 ? "Contoh: Error teknis pada website lama (otomatis dikecualikan)" : ""
+      });
+    });
+  });
+
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sampleRows),"Hasil Testing 1");
+  const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  try{
+    if(downloads){ await downloads.save({filename:"template_testing1_website_lama.xlsx",data:blob}); }
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="template_testing1_website_lama.xlsx"; a.click(); }
+  }catch(e){ alert("Gagal mengunduh template."); }
+}
+
+function buildBeforeAfterData(beforeProto, afterProto){
+  const bRows=state.results.filter(r=>r.prototype===beforeProto);
+  const aRows=state.results.filter(r=>r.prototype===afterProto);
+  const bMetrics=calcMetrics(bRows);
+  const aMetrics=calcMetrics(aRows);
+
+  const taskMap=new Map();
+  const normKey=(r)=>{
+    const cid=(r.conditionId||"").trim().toUpperCase();
+    if(cid && cid!=="-") return cid;
+    return (r.testCaseTitle||"").trim().toLowerCase();
+  };
+
+  bRows.forEach(r=>{
+    const k=normKey(r);
+    if(!taskMap.has(k)) taskMap.set(k,{key:k,conditionId:r.conditionId||"-",title:r.testCaseTitle||k,before:[],after:[]});
+    taskMap.get(k).before.push(r);
+  });
+  aRows.forEach(r=>{
+    const k=normKey(r);
+    if(!taskMap.has(k)) taskMap.set(k,{key:k,conditionId:r.conditionId||"-",title:r.testCaseTitle||k,before:[],after:[]});
+    const entry=taskMap.get(k);
+    if((!entry.title || entry.title===entry.key) && r.testCaseTitle) entry.title=r.testCaseTitle;
+    entry.after.push(r);
+  });
+
+  const taskComparisons=[...taskMap.values()].map(item=>{
+    const bm=calcMetrics(item.before);
+    const am=calcMetrics(item.after);
+    let note="Identik (Before–After)";
+    if(!item.before.length && item.after.length) note="Fitur Baru di Redesign";
+    else if(item.before.length && !item.after.length) note="Hanya di Baseline";
+    else if(bm.validCount===0 && bm.naCount>0) note="Fitur Tidak Ada (N/A) di Versi Lama";
+    else if(bm.validCount===0 && bm.blockedCount>0) note="Blocked (Error Teknis) di Versi Lama";
+
+    return {
+      conditionId: item.conditionId,
+      title: item.title,
+      bm,
+      am,
+      note
+    };
+  });
+
+  return {beforeProto, afterProto, bMetrics, aMetrics, taskComparisons};
+}
+
+function renderBeforeAfterSection(prototypes){
+  const wrap=el("div","card p-4 mb-4");
+  const head=el("div","flex items-center justify-between gap-2 flex-wrap mb-3");
+  head.appendChild(el("div","font-bold text-base","⚖️ Laporan Perbandingan Before vs After (Testing 1 vs Redesign)"));
+
+  const baselineCandidate = prototypes.find(p=>p.toLowerCase().includes("testing 1") || p.toLowerCase().includes("lama") || p.toLowerCase().includes("before")) || prototypes[0];
+  const redesignCandidate = prototypes.find(p=>p!==baselineCandidate) || prototypes[prototypes.length-1];
+
+  if(!state.compareBefore || !prototypes.includes(state.compareBefore)) state.compareBefore=baselineCandidate;
+  if(!state.compareAfter || !prototypes.includes(state.compareAfter) || state.compareAfter===state.compareBefore) state.compareAfter=redesignCandidate;
+
+  const selRow=el("div","flex items-center gap-2 flex-wrap text-xs");
+  const selB=document.createElement("select");
+  selB.style.width="auto";
+  selB.innerHTML=prototypes.map(p=>`<option value="${esc(p)}">Before: ${esc(p)}</option>`).join("");
+  selB.value=state.compareBefore;
+  selB.onchange=()=>{ state.compareBefore=selB.value; render(); };
+
+  const selA=document.createElement("select");
+  selA.style.width="auto";
+  selA.innerHTML=prototypes.map(p=>`<option value="${esc(p)}">After: ${esc(p)}</option>`).join("");
+  selA.value=state.compareAfter;
+  selA.onchange=()=>{ state.compareAfter=selA.value; render(); };
+
+  selRow.append(selB, el("span","font-bold","→"), selA);
+  head.appendChild(selRow);
+  wrap.appendChild(head);
+
+  const cmp=buildBeforeAfterData(state.compareBefore, state.compareAfter);
+  const bm=cmp.bMetrics, am=cmp.aMetrics;
+
+  const fmtPct=(v)=> v===null ? "N/A" : `${(v*100).toFixed(1)}%`;
+  const fmtSeq=(v)=> v===null ? "N/A" : `${v.toFixed(2)} / 7`;
+  const deltaBadge=(diff, unit, higherIsBetter=true)=>{
+    if(diff===null || isNaN(diff)) return `<span class="badge badge-muted">—</span>`;
+    const sign = diff>0 ? "+" : "";
+    const good = higherIsBetter ? diff>0 : diff<0;
+    const cls = diff===0 ? "badge-muted" : (good ? "badge-ok" : "badge-warn");
+    return `<span class="badge ${cls}">${sign}${diff}${unit}</span>`;
+  };
+
+  const tsrDiff = (bm.avgTsr!==null && am.avgTsr!==null) ? Number(((am.avgTsr - bm.avgTsr)*100).toFixed(1)) : null;
+  const seqDiff = (bm.avgSeq!==null && am.avgSeq!==null) ? Number((am.avgSeq - bm.avgSeq).toFixed(2)) : null;
+  const durDiff = (bm.avgDur!==null && am.avgDur!==null) ? (am.avgDur - bm.avgDur) : null;
+
+  const kpiGrid=el("div","grid grid-cols-1 md:grid-cols-3 gap-3 mb-4");
+
+  const k1=el("div","kpi-box");
+  k1.innerHTML=`
+    <div class="text-xs font-semibold" style="color:var(--muted)">Effectiveness — Task Success Rate (TSR)</div>
+    <div class="text-sm mt-1">Before: <b class="mono">${fmtPct(bm.avgTsr)}</b> → After: <b class="mono">${fmtPct(am.avgTsr)}</b></div>
+    <div class="mt-1 flex items-center justify-between gap-2 flex-wrap">
+      ${deltaBadge(tsrDiff,"%",true)}
+      <span class="text-xs" style="color:var(--muted)">Benchmark: ≥ 78% ${am.avgTsr!==null ? (am.avgTsr>=0.78?"✅":"⚠️") : ""}</span>
+    </div>`;
+
+  const k2=el("div","kpi-box");
+  k2.innerHTML=`
+    <div class="text-xs font-semibold" style="color:var(--muted)">Satisfaction — Single Ease Question (SEQ)</div>
+    <div class="text-sm mt-1">Before: <b class="mono">${fmtSeq(bm.avgSeq)}</b> → After: <b class="mono">${fmtSeq(am.avgSeq)}</b></div>
+    <div class="mt-1 flex items-center justify-between gap-2 flex-wrap">
+      ${deltaBadge(seqDiff," poin",true)}
+      <span class="text-xs" style="color:var(--muted)">Benchmark: ≥ 5.5/7 ${am.avgSeq!==null ? (am.avgSeq>=5.5?"✅":"⚠️") : ""}</span>
+    </div>`;
+
+  const k3=el("div","kpi-box");
+  k3.innerHTML=`
+    <div class="text-xs font-semibold" style="color:var(--muted)">Efficiency — Rata-rata Time on Task</div>
+    <div class="text-sm mt-1">Before: <b class="mono">${fmtTime(bm.avgDur)}</b> → After: <b class="mono">${fmtTime(am.avgDur)}</b></div>
+    <div class="mt-1 flex items-center justify-between gap-2 flex-wrap">
+      ${deltaBadge(durDiff," dtk",false)}
+      <span class="text-xs" style="color:var(--muted)">Valid: ${bm.validCount} vs ${am.validCount} · Excl: ${bm.excludedCount} vs ${am.excludedCount}</span>
+    </div>`;
+
+  kpiGrid.append(k1,k2,k3);
+  wrap.appendChild(kpiGrid);
+
+  const tbl=document.createElement("table");
+  tbl.innerHTML=`<tr>
+    <th>ID</th>
+    <th>Tugas / Condition</th>
+    <th>TSR Before</th>
+    <th>TSR After</th>
+    <th>Δ TSR</th>
+    <th>SEQ Before</th>
+    <th>SEQ After</th>
+    <th>Durasi (Before → After)</th>
+    <th>Keterangan</th>
+  </tr>` + cmp.taskComparisons.map(t=>{
+    const dTsr = (t.bm.avgTsr!==null && t.am.avgTsr!==null) ? Number(((t.am.avgTsr - t.bm.avgTsr)*100).toFixed(1)) : null;
+    return `<tr>
+      <td><span class="badge">${esc(t.conditionId)}</span></td>
+      <td><b>${esc(t.title)}</b></td>
+      <td class="mono">${fmtPct(t.bm.avgTsr)}</td>
+      <td class="mono">${fmtPct(t.am.avgTsr)}</td>
+      <td>${deltaBadge(dTsr,"%",true)}</td>
+      <td class="mono">${t.bm.avgSeq!==null ? t.bm.avgSeq.toFixed(1)+"/7" : "N/A"}</td>
+      <td class="mono">${t.am.avgSeq!==null ? t.am.avgSeq.toFixed(1)+"/7" : "N/A"}</td>
+      <td class="mono">${fmtTime(t.bm.avgDur)} → ${fmtTime(t.am.avgDur)}</td>
+      <td class="text-xs" style="color:var(--muted)">${esc(t.note)}</td>
+    </tr>`;
+  }).join("");
+
+  const tw=el("div","overflow-x-auto");
+  tw.appendChild(tbl);
+  wrap.appendChild(tw);
+  return wrap;
+}
+
 function viewAdminResults(){
   const w=el("div");
   w.appendChild(adminTabs("results"));
+
+  /* Panel Import & Input Manual Data Testing 1 (Baseline) */
+  const t1Panel=el("div","card p-4 mb-4");
+  const t1Head=el("div","flex items-center justify-between gap-2 flex-wrap");
+  t1Head.appendChild(el("div","",`<b>📥 Data Testing 1 (Website Lama / Baseline)</b><br><span class="text-xs" style="color:var(--muted)">Gabungkan data Excel hasil testing website lama agar laporan Before vs After otomatis terhitung di bawah dan ikut ter-export.</span>`));
+
+  const t1Btns=el("div","flex gap-2 flex-wrap items-center");
+  const t1File=document.createElement("input");
+  t1File.type="file";
+  t1File.accept=".xlsx,.xls,.csv";
+  t1File.style.display="none";
+  t1File.onchange=()=>{ if(t1File.files[0]){ handleImportTesting1Excel(t1File.files[0]); t1File.value=""; } };
+
+  const impT1Btn=el("button","btn-outline","⬆ Import Excel Testing 1");
+  impT1Btn.onclick=()=>t1File.click();
+
+  const tplT1Btn=el("button","btn-outline","⬇ Template Excel Testing 1");
+  tplT1Btn.onclick=downloadTesting1Template;
+
+  const manT1Btn=el("button","btn-outline",state.showManualT1Form?"Tutup Form Manual":"+ Input Manual Testing 1");
+  manT1Btn.onclick=()=>{ state.showManualT1Form=!state.showManualT1Form; render(); };
+
+  t1Btns.append(t1File,impT1Btn,tplT1Btn,manT1Btn);
+  t1Head.appendChild(t1Btns);
+  t1Panel.appendChild(t1Head);
+
+  if(state.showManualT1Form){
+    const mForm=el("div","mt-3 pt-3 border-t grid grid-cols-1 md:grid-cols-3 gap-2 text-xs");
+    mForm.style.borderColor="var(--border)";
+    const mProto=document.createElement("input"); mProto.value=DEFAULT_BASELINE_NAME; mProto.placeholder="Nama Versi (mis. Testing 1 (Website Lama))";
+    const mPart=document.createElement("input"); mPart.placeholder="Partisipan (mis. P01)";
+    const mCid=document.createElement("input"); mCid.placeholder="Condition ID (mis. TC-01)";
+    const mTitle=document.createElement("input"); mTitle.placeholder="Nama Tugas / Condition";
+    const mStatus=document.createElement("select");
+    mStatus.innerHTML=`
+      <option value="success">✅ Success (1)</option>
+      <option value="partial">🟡 Partial Success (0.5)</option>
+      <option value="fail">❌ Fail (0)</option>
+      <option value="blocked">🚫 Blocked (Error Teknis — dikecualikan)</option>
+      <option value="na">➖ N/A (Tidak Ada Fitur — dikecualikan)</option>`;
+    const mDur=document.createElement("input"); mDur.type="number"; mDur.placeholder="Durasi detik (opsional jika Blocked/N/A)";
+    const mSeq=document.createElement("input"); mSeq.type="number"; mSeq.min="1"; mSeq.max="7"; mSeq.placeholder="SEQ 1-7 (opsional jika Blocked/N/A)";
+    const mNote=document.createElement("input"); mNote.placeholder="Catatan / kendala teknis";
+    const mSave=el("button","btn","Simpan Baris Testing 1");
+    mSave.onclick=()=>{
+      if(!mPart.value.trim() || !mTitle.value.trim()) return alert("Isi Partisipan dan Nama Tugas dulu ya.");
+      const st=mStatus.value;
+      const excl=isExcludedStatus(st);
+      const seqVal=mSeq.value ? Number(mSeq.value) : null;
+      if(!excl && (!seqVal || seqVal<1 || seqVal>7)) return alert("Isi skor SEQ 1-7 untuk status Success/Partial/Fail.");
+      addResult({
+        id:newId("t1"),
+        participant:mPart.value.trim(),
+        accessCode:"",
+        pic:state.adminUser||"",
+        mode:"Moderated",
+        recordedBy:"Input Manual (Testing 1)",
+        prototype:mProto.value.trim()||DEFAULT_BASELINE_NAME,
+        conditionId:mCid.value.trim()||"-",
+        testCaseId:"",
+        testCaseTitle:mTitle.value.trim(),
+        durationSec:mDur.value!=="" ? Number(mDur.value) : null,
+        status:st,
+        tsr:tsrOf(st),
+        notes:mNote.value.trim(),
+        seq:seqVal,
+        timestamp:new Date().toISOString()
+      });
+      if(!fbReady) render();
+      mPart.value=""; mTitle.value=""; mDur.value=""; mSeq.value=""; mNote.value="";
+    };
+    mForm.append(mProto,mPart,mCid,mTitle,mStatus,mDur,mSeq,mNote,mSave);
+    t1Panel.appendChild(mForm);
+  }
+  w.appendChild(t1Panel);
+
   const participants=[...new Set([...state.results.map(r=>r.participant),...state.interview.map(r=>r.participant)].filter(Boolean))];
   const prototypes=[...new Set(state.results.map(r=>r.prototype).filter(Boolean))];
   if(!state.resultFilter || (state.resultFilter!=="__all__" && !participants.includes(state.resultFilter))) state.resultFilter="__all__";
 
+  /* Laporan Before vs After Otomatis jika terdapat >= 2 versi/prototype */
   if(prototypes.length>1){
+    w.appendChild(renderBeforeAfterSection(prototypes));
+  }
+
+  /* Ringkasan per Prototype (mengecualikan Blocked & N/A secara otomatis) */
+  if(prototypes.length>=1){
     const cmp=el("div","card p-3 mb-3");
-    cmp.appendChild(el("div","font-bold mb-2","📊 Perbandingan antar Prototype"));
+    cmp.appendChild(el("div","font-bold mb-2","📊 Ringkasan per Prototype / Versi (Blocked & N/A otomatis dikecualikan)"));
     const tbl=document.createElement("table");
-    tbl.innerHTML="<tr><th>Prototype</th><th>Jumlah Tugas</th><th>Rata² TSR</th><th>Rata² SEQ</th><th>Rata² Durasi</th></tr>"+
+    tbl.innerHTML="<tr><th>Prototype / Versi</th><th>Total / Valid</th><th>Dikecualikan</th><th>Rata² TSR</th><th>Rata² SEQ</th><th>Rata² Durasi</th><th>Aksi</th></tr>"+
       prototypes.map(p=>{
         const rs=state.results.filter(r=>r.prototype===p);
-        return `<tr><td>${esc(p)}</td><td>${rs.length}</td><td class="mono">${(rs.reduce((a,r)=>a+(r.tsr??tsrOf(r.status)),0)/rs.length).toFixed(2)}</td><td class="mono">${(rs.reduce((a,r)=>a+(r.seq||0),0)/rs.length).toFixed(1)}/7</td><td class="mono">${fmtTime(Math.round(rs.reduce((a,r)=>a+(r.durationSec||0),0)/rs.length))}</td></tr>`;
+        const m=calcMetrics(rs);
+        const tsrTxt = m.avgTsr!==null ? `${m.avgTsr.toFixed(2)} (${(m.avgTsr*100).toFixed(1)}%)` : "N/A";
+        const seqTxt = m.avgSeq!==null ? `${m.avgSeq.toFixed(1)}/7` : "N/A";
+        return `<tr>
+          <td><b>${esc(p)}</b></td>
+          <td class="mono">${m.total} / ${m.validCount}</td>
+          <td class="mono text-xs">${m.blockedCount} Blocked, ${m.naCount} N/A</td>
+          <td class="mono">${tsrTxt}</td>
+          <td class="mono">${seqTxt}</td>
+          <td class="mono">${fmtTime(m.avgDur)}</td>
+          <td><button class="btn-outline text-xs" data-del-proto="${esc(p)}">Hapus Versi</button></td>
+        </tr>`;
       }).join("");
+    tbl.querySelectorAll("[data-del-proto]").forEach(btn=>{
+      btn.onclick=()=>{
+        const pName=btn.getAttribute("data-del-proto");
+        if(confirm(`Hapus semua data hasil untuk "${pName}"?`)){ deletePrototypeResults(pName); }
+      };
+    });
     const tw=el("div","overflow-x-auto"); tw.appendChild(tbl); cmp.appendChild(tw);
     w.appendChild(cmp);
   }
@@ -1017,6 +1579,7 @@ function viewAdminResults(){
   bar.appendChild(left);
   const right=el("div","flex gap-2 items-center flex-wrap");
   const sel=document.createElement("select");
+  sel.style.width="auto";
   sel.innerHTML=`<option value="__all__">Semua Partisipan</option>`+participants.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("");
   sel.value=state.resultFilter;
   sel.onchange=()=>{state.resultFilter=sel.value; render();};
@@ -1051,32 +1614,53 @@ function viewAdminResults(){
     card.appendChild(headRow);
 
     if(rows.length){
-      const avgTsr=(rows.reduce((a,r)=>a+(r.tsr??tsrOf(r.status)),0)/rows.length).toFixed(2);
-      const avgSeq=(rows.reduce((a,r)=>a+(r.seq||0),0)/rows.length).toFixed(1);
-      const avgDur=Math.round(rows.reduce((a,r)=>a+(r.durationSec||0),0)/rows.length);
+      const pm=calcMetrics(rows);
+      const avgTsr=pm.avgTsr!==null ? `${pm.avgTsr.toFixed(2)} (${(pm.avgTsr*100).toFixed(1)}%)` : "N/A";
+      const avgSeq=pm.avgSeq!==null ? `${pm.avgSeq.toFixed(1)}/7` : "N/A";
       const sum=el("div","text-xs mb-2 flex gap-3 flex-wrap"); sum.style.color="var(--muted)";
-      sum.innerHTML=`<span>Rata&#8211;rata TSR: ${avgTsr}</span><span>Rata&#8211;rata SEQ: ${avgSeq}/7</span><span>Rata&#8211;rata durasi: ${fmtTime(avgDur)}</span>`;
+      sum.innerHTML=`<span>Rata&#8211;rata TSR: <b>${avgTsr}</b></span><span>Rata&#8211;rata SEQ: <b>${avgSeq}</b></span><span>Rata&#8211;rata durasi: <b>${fmtTime(pm.avgDur)}</b></span><span>Valid: ${pm.validCount}/${pm.total}${pm.excludedCount?` (${pm.excludedCount} dikecualikan)`:""}</span>`;
       card.appendChild(sum);
+
       const tbl=document.createElement("table");
       tbl.innerHTML=`<tr><th>ID</th><th>Prototype</th><th>Tugas</th><th>Status (TSR)</th><th>Durasi</th><th>SEQ</th><th>Waktu</th></tr>`+
-        rows.map(r=>`<tr><td>${esc(r.conditionId||"-")}</td><td>${esc(r.prototype||"-")}</td><td>${esc(r.testCaseTitle)}</td><td>${statusLabel(r.status)} (${r.tsr??tsrOf(r.status)})</td><td class="mono">${fmtTime(r.durationSec)}</td><td class="mono">${r.seq}/7</td><td style="color:var(--muted)">${new Date(r.timestamp).toLocaleString()}</td></tr>`).join("");
+        rows.map(r=>{
+          const tVal=effectiveTsr(r);
+          const tDisp=tVal===null ? "dikecualikan" : tVal;
+          const sDisp=(!isExcludedStatus(r.status) && r.seq) ? `${r.seq}/7` : (r.seq ? `${r.seq}/7 (excl)` : "-");
+          return `<tr><td>${esc(r.conditionId||"-")}</td><td>${esc(r.prototype||"-")}</td><td>${esc(r.testCaseTitle)}</td><td>${statusLabel(r.status)} (${tDisp})</td><td class="mono">${fmtTime(r.durationSec)}</td><td class="mono">${sDisp}</td><td style="color:var(--muted)">${new Date(r.timestamp).toLocaleString()}</td></tr>`;
+        }).join("");
       const tblWrap=el("div","overflow-x-auto"); tblWrap.appendChild(tbl);
       card.appendChild(tblWrap);
 
-      card.appendChild(el("div","font-semibold mt-3 mb-1 text-sm","📝 Actual Result / Catatan (bisa diedit)"));
+      card.appendChild(el("div","font-semibold mt-3 mb-1 text-sm","📝 Status & Actual Result / Catatan (bisa diedit)"));
       rows.forEach(r=>{
         const nd=el("div","text-xs mb-2");
         if(state.editingResultId===r.id){
-          const ta=document.createElement("textarea"); ta.rows=2; ta.value=r.notes||"";
+          const stSel=document.createElement("select");
+          stSel.style.marginTop="4px";
+          stSel.innerHTML=`
+            <option value="success">✅ Success (1)</option>
+            <option value="partial">🟡 Partial Success (0.5)</option>
+            <option value="fail">❌ Fail (0)</option>
+            <option value="blocked">🚫 Blocked (Error Teknis — dikecualikan)</option>
+            <option value="na">➖ N/A (Fitur Tidak Ada — dikecualikan)</option>`;
+          stSel.value=r.status||"fail";
+
+          const ta=document.createElement("textarea"); ta.rows=2; ta.value=r.notes||""; ta.style.marginTop="4px";
           const saveBtn=el("button","btn-outline mt-1 mr-1","Simpan");
-          saveBtn.onclick=()=>{ updateResult(r.id,{notes:ta.value.trim()}); state.editingResultId=null; render(); };
+          saveBtn.onclick=()=>{
+            const newSt=stSel.value;
+            updateResult(r.id,{status:newSt,tsr:tsrOf(newSt),notes:ta.value.trim()});
+            state.editingResultId=null;
+            render();
+          };
           const cancelBtn=el("button","btn-outline mt-1","Batal");
           cancelBtn.onclick=()=>{ state.editingResultId=null; render(); };
           nd.innerHTML=`<b>${esc(r.testCaseTitle)}:</b>`;
-          nd.append(document.createElement("br"),ta,saveBtn,cancelBtn);
+          nd.append(document.createElement("br"),stSel,ta,saveBtn,cancelBtn);
         } else {
-          nd.innerHTML=`<b>${esc(r.testCaseTitle)}:</b> <span style="color:var(--muted)">${esc(r.notes||"(kosong)")}</span>`;
-          const editBtn=el("button","btn-outline mt-1","✏️ Edit");
+          nd.innerHTML=`<b>${esc(r.testCaseTitle)}</b> [${statusLabel(r.status)}]: <span style="color:var(--muted)">${esc(r.notes||"(kosong)")}</span> `;
+          const editBtn=el("button","btn-outline mt-1","✏️ Edit Status/Catatan");
           editBtn.onclick=()=>{ state.editingResultId=r.id; render(); };
           nd.appendChild(editBtn);
         }
@@ -1097,7 +1681,7 @@ function viewAdminResults(){
           qa.innerHTML=`<b>${esc(r.wawancaraId||"")} ${esc(r.question)}</b>`;
           qa.append(document.createElement("br"),ta,saveBtn,cancelBtn);
         } else {
-          qa.innerHTML=`<b>${esc(r.wawancaraId||"")} ${esc(r.question)}</b><br><span style="color:var(--muted)">${esc(r.answer)}</span>`;
+          qa.innerHTML=`<b>${esc(r.wawancaraId||"")} ${esc(r.question)}</b><br><span style="color:var(--muted)">${esc(r.answer)}</span> `;
           const editBtn=el("button","btn-outline mt-1","✏️ Edit");
           editBtn.onclick=()=>{ state.editingInterviewId=r.id; render(); };
           qa.appendChild(editBtn);
@@ -1137,33 +1721,86 @@ async function exportTestCases(){
 
 async function exportExcel(){
   if(!state.results.length) return alert("Belum ada data hasil untuk diexport.");
-  const rows=state.results.map(r=>({
-    "Condition ID":r.conditionId||"", Partisipan:r.participant, "Kode Akses":r.accessCode||"", PIC:r.pic||"", Mode:r.mode||"", "Dicatat oleh":r.recordedBy||"", Prototype:r.prototype||"",
-    "Condition":r.testCaseTitle, Status:statusLabel(r.status).replace(/^\S+\s/,""), "TSR (0/0.5/1)":r.tsr??tsrOf(r.status),
-    "Time on Task (detik)":r.durationSec, "Time on Task (mm:ss)":fmtTime(r.durationSec), "SEQ (1-7)":r.seq,
-    "Actual Result / Catatan":r.notes||"", Waktu:new Date(r.timestamp).toLocaleString()
-  }));
+  const rows=state.results.map(r=>{
+    const tVal=effectiveTsr(r);
+    return {
+      "Condition ID":r.conditionId||"", Partisipan:r.participant, "Kode Akses":r.accessCode||"", PIC:r.pic||"", Mode:r.mode||"", "Dicatat oleh":r.recordedBy||"", Prototype:r.prototype||"",
+      "Condition":r.testCaseTitle, Status:statusLabel(r.status).replace(/^\S+\s/,""),
+      "TSR (0/0.5/1)": tVal===null ? "Dikecualikan" : tVal,
+      "Time on Task (detik)": r.durationSec!=null ? r.durationSec : "",
+      "Time on Task (mm:ss)": fmtTime(r.durationSec),
+      "SEQ (1-7)": (!isExcludedStatus(r.status) && r.seq) ? r.seq : (r.seq ? `${r.seq} (Dikecualikan)` : ""),
+      "Actual Result / Catatan":r.notes||"", Waktu:new Date(r.timestamp).toLocaleString()
+    };
+  });
+
   const participants=[...new Set(state.results.map(r=>r.participant))];
   const summary=participants.map(p=>{
     const rs=state.results.filter(r=>r.participant===p);
-    return {Partisipan:p,"Jumlah Tugas":rs.length,
-      "Rata-rata TSR":(rs.reduce((a,r)=>a+(r.tsr??tsrOf(r.status)),0)/rs.length).toFixed(2),
-      "Rata-rata SEQ":(rs.reduce((a,r)=>a+(r.seq||0),0)/rs.length).toFixed(2),
-      "Rata-rata Durasi (detik)":Math.round(rs.reduce((a,r)=>a+(r.durationSec||0),0)/rs.length)};
+    const m=calcMetrics(rs);
+    return {
+      Partisipan:p,
+      "Total Tugas":m.total,
+      "Tugas Valid":m.validCount,
+      "Blocked (Error Teknis)":m.blockedCount,
+      "N/A (Tidak Ada Fitur)":m.naCount,
+      "Rata-rata TSR": m.avgTsr!==null ? m.avgTsr.toFixed(2) : "N/A",
+      "Rata-rata TSR (%)": m.avgTsr!==null ? (m.avgTsr*100).toFixed(1)+"%" : "N/A",
+      "Rata-rata SEQ": m.avgSeq!==null ? m.avgSeq.toFixed(2) : "N/A",
+      "Rata-rata Durasi (detik)": m.avgDur!==null ? m.avgDur : "N/A"
+    };
   });
+
   const prototypes=[...new Set(state.results.map(r=>r.prototype).filter(Boolean))];
   const protoSummary=prototypes.map(p=>{
     const rs=state.results.filter(r=>r.prototype===p);
-    return {Prototype:p,"Jumlah Tugas":rs.length,
-      "Rata-rata TSR":(rs.reduce((a,r)=>a+(r.tsr??tsrOf(r.status)),0)/rs.length).toFixed(2),
-      "Rata-rata SEQ":(rs.reduce((a,r)=>a+(r.seq||0),0)/rs.length).toFixed(2),
-      "Rata-rata Durasi (detik)":Math.round(rs.reduce((a,r)=>a+(r.durationSec||0),0)/rs.length)};
+    const m=calcMetrics(rs);
+    return {
+      Prototype:p,
+      "Total Tugas":m.total,
+      "Tugas Valid":m.validCount,
+      "Blocked":m.blockedCount,
+      "N/A":m.naCount,
+      "Rata-rata TSR": m.avgTsr!==null ? m.avgTsr.toFixed(2) : "N/A",
+      "Rata-rata TSR (%)": m.avgTsr!==null ? (m.avgTsr*100).toFixed(1)+"%" : "N/A",
+      "Rata-rata SEQ": m.avgSeq!==null ? m.avgSeq.toFixed(2) : "N/A",
+      "Rata-rata Durasi (detik)": m.avgDur!==null ? m.avgDur : "N/A"
+    };
   });
+
   const interviewRows=state.interview.map(r=>({"Wawancara ID":r.wawancaraId||"",Partisipan:r.participant,PIC:r.pic||"",Mode:r.mode||"",Kategori:r.category||"",Pertanyaan:r.question,Jawaban:r.answer,Waktu:new Date(r.timestamp).toLocaleString()}));
+
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Hasil Testing");
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(summary),"Ringkasan per Partisipan");
   if(protoSummary.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(protoSummary),"Ringkasan per Prototype");
+
+  if(prototypes.length>1){
+    const bProto = state.compareBefore && prototypes.includes(state.compareBefore) ? state.compareBefore : prototypes[0];
+    const aProto = state.compareAfter && prototypes.includes(state.compareAfter) ? state.compareAfter : prototypes[prototypes.length-1];
+    const cmp=buildBeforeAfterData(bProto,aProto);
+    const baRows=cmp.taskComparisons.map(t=>{
+      const dTsr=(t.bm.avgTsr!==null && t.am.avgTsr!==null) ? ((t.am.avgTsr - t.bm.avgTsr)*100).toFixed(1)+"%" : "N/A";
+      const dSeq=(t.bm.avgSeq!==null && t.am.avgSeq!==null) ? (t.am.avgSeq - t.bm.avgSeq).toFixed(2) : "N/A";
+      const dDur=(t.bm.avgDur!==null && t.am.avgDur!==null) ? (t.am.avgDur - t.bm.avgDur) : "N/A";
+      return {
+        "Condition ID":t.conditionId,
+        "Condition / Tugas":t.title,
+        [`TSR Before (${bProto})`]: t.bm.avgTsr!==null ? (t.bm.avgTsr*100).toFixed(1)+"%" : "N/A",
+        [`TSR After (${aProto})`]: t.am.avgTsr!==null ? (t.am.avgTsr*100).toFixed(1)+"%" : "N/A",
+        "Delta TSR": dTsr,
+        [`SEQ Before (${bProto})`]: t.bm.avgSeq!==null ? t.bm.avgSeq.toFixed(2) : "N/A",
+        [`SEQ After (${aProto})`]: t.am.avgSeq!==null ? t.am.avgSeq.toFixed(2) : "N/A",
+        "Delta SEQ": dSeq,
+        "Durasi Before (detik)": t.bm.avgDur!==null ? t.bm.avgDur : "N/A",
+        "Durasi After (detik)": t.am.avgDur!==null ? t.am.avgDur : "N/A",
+        "Delta Durasi (detik)": dDur,
+        "Keterangan": t.note
+      };
+    });
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(baRows),"Perbandingan Before-After");
+  }
+
   if(interviewRows.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(interviewRows),"Wawancara");
   const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
   const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
