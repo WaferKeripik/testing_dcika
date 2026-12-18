@@ -264,7 +264,7 @@ const DEFAULT_TESTER_ACCOUNTS=[
 ];
 const DEFAULT_BASELINE_NAME="Testing 1 (Website Lama)";
 
-const KEY_CASES="dcika_utk_cases", KEY_RESULTS="dcika_utk_results", KEY_QUESTIONS="dcika_utk_questions", KEY_INTERVIEW="dcika_utk_interview", KEY_CODES="dcika_utk_codes", KEY_TESTERS="dcika_utk_testers";
+const KEY_CASES="dcika_utk_cases", KEY_RESULTS="dcika_utk_results", KEY_QUESTIONS="dcika_utk_questions", KEY_INTERVIEW="dcika_utk_interview", KEY_CODES="dcika_utk_codes", KEY_TESTERS="dcika_utk_testers", KEY_SUS="dcika_utk_sus";
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 const newId=(p)=>p+Date.now()+Math.random().toString(36).slice(2,7);
@@ -320,6 +320,7 @@ let state={
     {id:"q2",category:"Pertanyaan Eksplorasi Kebutuhan dan Harapan",text:"Apa saran perbaikan yang kamu punya untuk prototype ini?"}
   ]),
   interview: load(KEY_INTERVIEW,[]),
+  susAnswers: load(KEY_SUS,[]),
   idx:0,
   timerStart:null,
   timerId:null,
@@ -358,6 +359,7 @@ function addResultsBulk(recs){
 }
 function updateResult(id,patch){ if(fbReady){ fbDb.collection("results").doc(id).update(patch); } else { state.results=state.results.map(r=>r.id===id?{...r,...patch}:r); save(KEY_RESULTS,state.results); render(); } }
 function addInterview(rec){ if(fbReady){ fbDb.collection("interview").doc(rec.id).set(rec); } else { state.interview=[...state.interview,rec]; save(KEY_INTERVIEW,state.interview); } }
+function addSUS(rec){ if(fbReady){ fbDb.collection("sus").doc(rec.id).set(rec); } else { state.susAnswers=[...state.susAnswers,rec]; save(KEY_SUS,state.susAnswers); } }
 function updateInterview(id,patch){ if(fbReady){ fbDb.collection("interview").doc(id).update(patch); } else { state.interview=state.interview.map(r=>r.id===id?{...r,...patch}:r); save(KEY_INTERVIEW,state.interview); render(); } }
 function releaseParticipantCode(name){
   const lower=name.trim().toLowerCase();
@@ -372,18 +374,22 @@ function deleteParticipantData(name){
   if(fbReady){
     state.results.filter(r=>r.participant===name).forEach(r=>fbDb.collection("results").doc(r.id).delete());
     state.interview.filter(r=>r.participant===name).forEach(r=>fbDb.collection("interview").doc(r.id).delete());
+    state.susAnswers.filter(r=>r.participant===name).forEach(r=>fbDb.collection("sus").doc(r.id).delete());
   } else {
     state.results=state.results.filter(r=>r.participant!==name);
     state.interview=state.interview.filter(r=>r.participant!==name);
-    save(KEY_RESULTS,state.results); save(KEY_INTERVIEW,state.interview); render();
+    state.susAnswers=state.susAnswers.filter(r=>r.participant!==name);
+    save(KEY_RESULTS,state.results); save(KEY_INTERVIEW,state.interview); save(KEY_SUS,state.susAnswers); render();
   }
 }
 function deletePrototypeResults(protoName){
   if(fbReady){
     state.results.filter(r=>r.prototype===protoName).forEach(r=>fbDb.collection("results").doc(r.id).delete());
+    state.susAnswers.filter(r=>r.prototype===protoName).forEach(r=>fbDb.collection("sus").doc(r.id).delete());
   } else {
     state.results=state.results.filter(r=>r.prototype!==protoName);
-    save(KEY_RESULTS,state.results);
+    state.susAnswers=state.susAnswers.filter(r=>r.prototype!==protoName);
+    save(KEY_RESULTS,state.results); save(KEY_SUS,state.susAnswers);
     render();
   }
 }
@@ -393,10 +399,12 @@ function deleteAllParticipantData(){
   if(fbReady){
     state.results.forEach(r=>fbDb.collection("results").doc(r.id).delete());
     state.interview.forEach(r=>fbDb.collection("interview").doc(r.id).delete());
+    state.susAnswers.forEach(r=>fbDb.collection("sus").doc(r.id).delete());
   } else {
     state.results=[];
     state.interview=[];
-    save(KEY_RESULTS,state.results); save(KEY_INTERVIEW,state.interview); render();
+    state.susAnswers=[];
+    save(KEY_RESULTS,state.results); save(KEY_INTERVIEW,state.interview); save(KEY_SUS,state.susAnswers); render();
   }
 }
 
@@ -421,6 +429,7 @@ function initSync(){
   });
   fbDb.collection("results").orderBy("timestamp").onSnapshot(s=>{ state.results=s.docs.map(d=>d.data()); render(); });
   fbDb.collection("interview").orderBy("timestamp").onSnapshot(s=>{ state.interview=s.docs.map(d=>d.data()); render(); });
+  fbDb.collection("sus").orderBy("timestamp").onSnapshot(s=>{ state.susAnswers=s.docs.map(d=>d.data()); render(); });
 }
 
 function resetParticipantSession(){
@@ -461,6 +470,7 @@ function render(){
   else if(state.view==="task") app.appendChild(viewTask());
   else if(state.view==="seq") app.appendChild(viewSEQ());
   else if(state.view==="interview") app.appendChild(viewInterview());
+  else if(state.view==="sus") app.appendChild(viewSUS());
   else if(state.view==="finished") app.appendChild(viewFinished());
   else if(state.view==="adminLogin") app.appendChild(viewAdminLogin());
   else if(state.view==="adminModerate") app.appendChild(viewAdminModerate());
@@ -547,6 +557,44 @@ function calcMetrics(rows){
     avgSeq,
     avgDur
   };
+}
+
+/* ====== SUS (System Usability Scale) — kepuasan level sistem, sekali per sesi ====== */
+const SUS_ITEMS=[
+  {text:"Saya pikir saya akan sering menggunakan prototype/sistem ini.",reverse:false},
+  {text:"Saya merasa prototype ini rumit untuk digunakan.",reverse:true},
+  {text:"Saya pikir prototype ini mudah untuk digunakan.",reverse:false},
+  {text:"Saya membutuhkan bantuan orang lain (teknis) untuk bisa menggunakan prototype ini.",reverse:true},
+  {text:"Saya merasa berbagai fitur dalam prototype ini terintegrasi/terhubung dengan baik.",reverse:false},
+  {text:"Saya pikir ada terlalu banyak hal yang tidak konsisten pada prototype ini.",reverse:true},
+  {text:"Saya membayangkan kebanyakan orang akan belajar menggunakan prototype ini dengan sangat cepat.",reverse:false},
+  {text:"Saya merasa prototype ini sangat rumit/berbelit-belit untuk digunakan.",reverse:true},
+  {text:"Saya merasa percaya diri saat menggunakan prototype ini.",reverse:false},
+  {text:"Saya perlu mempelajari banyak hal dulu sebelum bisa menggunakan prototype ini dengan baik.",reverse:true}
+];
+function computeSUS(answers){
+  let total=0;
+  SUS_ITEMS.forEach((item,i)=>{ const v=Number(answers[i]); total += item.reverse ? (5-v) : (v-1); });
+  return Math.round(total*2.5*10)/10;
+}
+function susGrade(score){
+  if(score>=84.1) return "A+";
+  if(score>=80.8) return "A";
+  if(score>=78.9) return "A-";
+  if(score>=77.2) return "B+";
+  if(score>=74.1) return "B";
+  if(score>=72.6) return "B-";
+  if(score>=71.1) return "C+";
+  if(score>=65.0) return "C";
+  if(score>=62.7) return "C-";
+  if(score>=51.7) return "D";
+  return "F";
+}
+function susMetricsFor(proto){
+  const rows=state.susAnswers.filter(r=>r.prototype===proto);
+  if(!rows.length) return {count:0,avg:null,grade:null};
+  const avg=rows.reduce((a,r)=>a+r.score,0)/rows.length;
+  return {count:rows.length,avg,grade:susGrade(avg)};
 }
 
 function caseCode(tc){ if(tc.conditionId && String(tc.conditionId).trim()) return String(tc.conditionId).trim(); const g=state.cases.filter(c=>c.prototype===tc.prototype); return "TC-"+String(g.findIndex(c=>c.id===tc.id)+1).padStart(2,"0"); }
@@ -700,8 +748,8 @@ function viewTask(){
   const isUnmod = state.sessionMode==="Unmoderated";
   if(state.idx>=cases.length){
     if(!isUnmod){ state.view="finished"; return viewFinished(); }
-    state.view = state.questions.length ? "interview" : "finished";
-    return state.view==="interview" ? viewInterview() : viewFinished();
+    state.view = state.questions.length ? "interview" : "sus";
+    return state.view==="interview" ? viewInterview() : viewSUS();
   }
   const tc=cases[state.idx];
   const top=el("div","card p-6 mb-5");
@@ -926,7 +974,7 @@ function viewSEQ(){
     elapsed:state.elapsed,
     onSaved:()=>{
       state.idx++; state.elapsed=0;
-      state.view = state.idx>=currentCases().length ? (state.questions.length?"interview":"finished") : "task";
+      state.view = state.idx>=currentCases().length ? (state.questions.length?"interview":"sus") : "task";
       render();
     }
   });
@@ -938,6 +986,56 @@ function viewInterview(){
     accessCode:state.accessCode,
     pic:state.pic,
     mode:state.sessionMode,
+    onSaved:()=>{ state.view="sus"; render(); }
+  });
+}
+
+function renderSUSForm({participant,pic,mode,prototype,onSaved}){
+  const w=el("div","card p-6 sm:p-7");
+  w.appendChild(el("div","text-lg font-bold mb-1.5","Kuesioner SUS (System Usability Scale)"));
+  const sub=el("div","text-sm mb-5","Penilaian terhadap PROTOTYPE/SISTEM secara KESELURUHAN (bukan per tugas) — diisi sekali di akhir sesi. 1 = Sangat Tidak Setuju, 5 = Sangat Setuju.");
+  sub.style.color="var(--muted)";
+  w.appendChild(sub);
+  const answers=new Array(10).fill(null);
+  const rows=[];
+  SUS_ITEMS.forEach((item,i)=>{
+    const scale=el("div","flex gap-2.5 flex-wrap items-center");
+    for(let v=1;v<=5;v++){
+      const b=el("button","btn-outline mono",""+v);
+      b.style.minWidth="42px";
+      b.dataset.v=v;
+      b.onclick=()=>{
+        answers[i]=v;
+        [...scale.querySelectorAll("[data-v]")].forEach(c=>{c.style.background="var(--surf)";c.style.color="var(--text)";c.style.borderColor="var(--input-border)";});
+        b.style.background="var(--brand)"; b.style.color="#fff"; b.style.borderColor="var(--brand)";
+      };
+      scale.appendChild(b);
+    }
+    const lblRow=el("div","flex justify-between text-xs mt-1");
+    lblRow.style.color="var(--muted)";
+    lblRow.innerHTML="<span>1 = Sangat Tidak Setuju</span><span>5 = Sangat Setuju</span>";
+    const wrap=el("div");
+    wrap.append(scale,lblRow);
+    w.appendChild(fieldGroup(`${i+1}. ${esc(item.text)}`,wrap));
+    rows.push(wrap);
+  });
+  const submit=el("button","btn mt-2","Simpan Penilaian SUS");
+  submit.onclick=()=>{
+    if(answers.some(a=>a===null)) return alert("Isi semua 10 pernyataan dulu ya.");
+    const score=computeSUS(answers);
+    addSUS({id:newId("sus"),participant,pic:pic||"",mode,prototype:prototype||"",answers,score,timestamp:new Date().toISOString()});
+    onSaved();
+  };
+  w.appendChild(submit);
+  return w;
+}
+
+function viewSUS(){
+  return renderSUSForm({
+    participant:state.participant,
+    pic:state.pic,
+    mode:state.sessionMode,
+    prototype:state.selectedPrototype,
     onSaved:()=>{ state.view="finished"; render(); }
   });
 }
@@ -1063,7 +1161,7 @@ function viewAdminModerate(){
 
   if(ms.step==="task"){
     if(ms.idx>=cases.length){
-      ms.step = state.questions.length ? "interview" : "finished";
+      ms.step = state.questions.length ? "interview" : "sus";
       render(); return w;
     }
     const tc=cases[ms.idx];
@@ -1106,7 +1204,7 @@ function viewAdminModerate(){
       elapsed:state.elapsed,
       onSaved:()=>{
         ms.idx++; state.elapsed=0;
-        ms.step = ms.idx>=cases.length ? (state.questions.length?"interview":"finished") : "task";
+        ms.step = ms.idx>=cases.length ? (state.questions.length?"interview":"sus") : "task";
         render();
       }
     }));
@@ -1116,6 +1214,14 @@ function viewAdminModerate(){
       accessCode:"",
       pic:ms.pic,
       mode:"Moderated",
+      onSaved:()=>{ ms.step="sus"; render(); }
+    }));
+  } else if(ms.step==="sus"){
+    w.appendChild(renderSUSForm({
+      participant:ms.participant,
+      pic:ms.pic,
+      mode:"Moderated",
+      prototype:ms.prototype,
       onSaved:()=>{ ms.step="finished"; render(); }
     }));
   } else {
@@ -1911,7 +2017,9 @@ function renderBeforeAfterSection(prototypes){
   const seqDiff = (bm.avgSeq!==null && am.avgSeq!==null) ? Number((am.avgSeq - bm.avgSeq).toFixed(2)) : null;
   const durDiff = (bm.avgDur!==null && am.avgDur!==null) ? (am.avgDur - bm.avgDur) : null;
 
-  const kpiGrid=el("div","grid grid-cols-1 md:grid-cols-3 gap-3.5 mb-5");
+  const kpiGrid=el("div","grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 mb-5");
+  const bSus=susMetricsFor(state.compareBefore), aSus=susMetricsFor(state.compareAfter);
+  const susDiff = (bSus.avg!==null && aSus.avg!==null) ? Number((aSus.avg - bSus.avg).toFixed(1)) : null;
 
   const k1=el("div","kpi-box");
   k1.innerHTML=`
@@ -1940,7 +2048,16 @@ function renderBeforeAfterSection(prototypes){
       <span class="text-xs" style="color:var(--muted)">Valid: ${bm.validCount} vs ${am.validCount} · Excl: ${bm.excludedCount} vs ${am.excludedCount}</span>
     </div>`;
 
-  kpiGrid.append(k1,k2,k3);
+  const k4=el("div","kpi-box");
+  k4.innerHTML=`
+    <div class="text-xs font-semibold mb-1" style="color:var(--muted)">Satisfaction — System Usability Scale (SUS)</div>
+    <div class="text-sm">Before: <b class="mono">${bSus.avg!==null?bSus.avg.toFixed(1)+" ("+bSus.grade+")":"N/A"}</b> → After: <b class="mono">${aSus.avg!==null?aSus.avg.toFixed(1)+" ("+aSus.grade+")":"N/A"}</b></div>
+    <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
+      ${deltaBadge(susDiff," poin",true)}
+      <span class="text-xs" style="color:var(--muted)">Benchmark: ≥ 68 ${aSus.avg!==null ? (aSus.avg>=68?"✅":"⚠️") : ""} · n=${bSus.count} vs ${aSus.count}</span>
+    </div>`;
+
+  kpiGrid.append(k1,k2,k3,k4);
   wrap.appendChild(kpiGrid);
 
   const tbl=document.createElement("table");
@@ -2078,12 +2195,14 @@ function viewAdminResults(){
     const cmp=el("div","card p-5 mb-5");
     cmp.appendChild(el("div","font-bold text-base mb-3","📊 Ringkasan per Prototype / Versi (Blocked & N/A otomatis dikecualikan)"));
     const tbl=document.createElement("table");
-    tbl.innerHTML="<tr><th>Prototype / Versi</th><th>Total / Valid</th><th>Dikecualikan</th><th>Rata² TSR</th><th>Rata² SEQ</th><th>Rata² Durasi</th><th>Aksi</th></tr>"+
+    tbl.innerHTML="<tr><th>Prototype / Versi</th><th>Total / Valid</th><th>Dikecualikan</th><th>Rata² TSR</th><th>Rata² SEQ</th><th>Rata² Durasi</th><th>SUS</th><th>Aksi</th></tr>"+
       prototypes.map(p=>{
         const rs=state.results.filter(r=>r.prototype===p);
         const m=calcMetrics(rs);
+        const sus=susMetricsFor(p);
         const tsrTxt = m.avgTsr!==null ? `${m.avgTsr.toFixed(2)} (${(m.avgTsr*100).toFixed(1)}%)` : "N/A";
         const seqTxt = m.avgSeq!==null ? `${m.avgSeq.toFixed(1)}/7` : "N/A";
+        const susTxt = sus.avg!==null ? `${sus.avg.toFixed(1)} (${sus.grade}) · n=${sus.count}` : "N/A";
         return `<tr>
           <td><b>${esc(p)}</b></td>
           <td class="mono">${m.total} / ${m.validCount}</td>
@@ -2091,6 +2210,7 @@ function viewAdminResults(){
           <td class="mono">${tsrTxt}</td>
           <td class="mono">${seqTxt}</td>
           <td class="mono">${fmtTime(m.avgDur)}</td>
+          <td class="mono text-xs">${susTxt}</td>
           <td><button class="btn-outline text-xs" data-del-proto="${esc(p)}">Hapus Versi</button></td>
         </tr>`;
       }).join("");
@@ -2134,8 +2254,9 @@ function viewAdminResults(){
   groups.forEach(p=>{
     const rows=state.results.filter(r=>r.participant===p);
     const iv=state.interview.filter(r=>r.participant===p);
-    if(!rows.length && !iv.length) return;
-    const base=rows[0]||iv[0];
+    const susRec=state.susAnswers.filter(r=>r.participant===p);
+    if(!rows.length && !iv.length && !susRec.length) return;
+    const base=rows[0]||iv[0]||susRec[0];
     const card=el("div","card p-5 mb-4");
     const headRow=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
     headRow.appendChild(el("div","font-bold text-base",`👤 ${esc(p)} <span class="badge">${esc(base.mode||"-")}</span>`+(base.accessCode?` <span class="badge">Kode: ${esc(base.accessCode)}</span>`:"")+(base.pic?` <span class="badge">PIC: ${esc(base.pic)}</span>`:"")));
@@ -2198,6 +2319,15 @@ function viewAdminResults(){
           nd.appendChild(editBtn);
         }
         card.appendChild(nd);
+      });
+    }
+
+    if(susRec.length){
+      card.appendChild(el("div","font-semibold mt-4 mb-2 text-sm","📐 Skor SUS (System Usability Scale)"));
+      susRec.forEach(r=>{
+        const sb=el("div","text-xs mb-2 p-3 rounded-lg"); sb.style.background="var(--bg)";
+        sb.innerHTML=`<b>${r.score.toFixed(1)} / 100</b> <span class="badge">Grade ${susGrade(r.score)}</span> <span class="badge ${r.score>=68?'badge-ok':'badge-warn'}">${r.score>=68?"✅ di atas rata-rata (68)":"⚠️ di bawah rata-rata (68)"}</span> <span style="color:var(--muted)">· Prototype: ${esc(r.prototype||"-")}</span>`;
+        card.appendChild(sb);
       });
     }
 
@@ -2269,10 +2399,12 @@ async function exportExcel(){
     };
   });
 
-  const participants=[...new Set(state.results.map(r=>r.participant))];
+  const participants=[...new Set([...state.results.map(r=>r.participant),...state.susAnswers.map(r=>r.participant)])];
   const summary=participants.map(p=>{
     const rs=state.results.filter(r=>r.participant===p);
     const m=calcMetrics(rs);
+    const susP=state.susAnswers.filter(r=>r.participant===p);
+    const susAvg=susP.length ? susP.reduce((a,r)=>a+r.score,0)/susP.length : null;
     return {
       Partisipan:p,
       "Total Tugas":m.total,
@@ -2282,14 +2414,17 @@ async function exportExcel(){
       "Rata-rata TSR": m.avgTsr!==null ? m.avgTsr.toFixed(2) : "N/A",
       "Rata-rata TSR (%)": m.avgTsr!==null ? (m.avgTsr*100).toFixed(1)+"%" : "N/A",
       "Rata-rata SEQ": m.avgSeq!==null ? m.avgSeq.toFixed(2) : "N/A",
-      "Rata-rata Durasi (detik)": m.avgDur!==null ? m.avgDur : "N/A"
+      "Rata-rata Durasi (detik)": m.avgDur!==null ? m.avgDur : "N/A",
+      "Skor SUS": susAvg!==null ? susAvg.toFixed(1) : "N/A",
+      "Grade SUS": susAvg!==null ? susGrade(susAvg) : "N/A"
     };
   });
 
-  const prototypes=[...new Set(state.results.map(r=>r.prototype).filter(Boolean))];
+  const prototypes=[...new Set([...state.results.map(r=>r.prototype),...state.susAnswers.map(r=>r.prototype)].filter(Boolean))];
   const protoSummary=prototypes.map(p=>{
     const rs=state.results.filter(r=>r.prototype===p);
     const m=calcMetrics(rs);
+    const sus=susMetricsFor(p);
     return {
       Prototype:p,
       "Total Tugas":m.total,
@@ -2299,11 +2434,20 @@ async function exportExcel(){
       "Rata-rata TSR": m.avgTsr!==null ? m.avgTsr.toFixed(2) : "N/A",
       "Rata-rata TSR (%)": m.avgTsr!==null ? (m.avgTsr*100).toFixed(1)+"%" : "N/A",
       "Rata-rata SEQ": m.avgSeq!==null ? m.avgSeq.toFixed(2) : "N/A",
-      "Rata-rata Durasi (detik)": m.avgDur!==null ? m.avgDur : "N/A"
+      "Rata-rata Durasi (detik)": m.avgDur!==null ? m.avgDur : "N/A",
+      "Skor SUS": sus.avg!==null ? sus.avg.toFixed(1) : "N/A",
+      "Grade SUS": sus.grade||"N/A",
+      "n (SUS)": sus.count
     };
   });
 
   const interviewRows=state.interview.map(r=>({"Wawancara ID":r.wawancaraId||"",Partisipan:r.participant,PIC:r.pic||"",Mode:r.mode||"",Kategori:r.category||"",Pertanyaan:r.question,Jawaban:r.answer,Waktu:new Date(r.timestamp).toLocaleString()}));
+  const susRows=state.susAnswers.map(r=>{
+    const row={Partisipan:r.participant,PIC:r.pic||"",Mode:r.mode||"",Prototype:r.prototype||""};
+    SUS_ITEMS.forEach((item,i)=>{ row[`Q${i+1}`]=r.answers[i]; });
+    row["Skor SUS"]=r.score; row["Grade"]=susGrade(r.score); row["Waktu"]=new Date(r.timestamp).toLocaleString();
+    return row;
+  });
 
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Hasil Testing");
@@ -2337,6 +2481,7 @@ async function exportExcel(){
   }
 
   if(interviewRows.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(interviewRows),"Wawancara");
+  if(susRows.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(susRows),"SUS");
   const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
   const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   try{
