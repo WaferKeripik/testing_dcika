@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+\<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="UTF-8">
@@ -187,6 +187,13 @@ th{font-weight:700;background:var(--bg)}
   font-weight:600;
   line-height:1.4;
 }
+.badge-btn{
+  cursor:pointer;
+  border:1.5px solid transparent;
+  transition:all .15s ease;
+}
+.badge-btn:hover{border-color:var(--brand)}
+.badge-btn.active{background:var(--brand);color:#fff;border-color:var(--brand)}
 .badge-ok{background:rgba(122,155,110,.22);color:#3a5c30}
 .badge-warn{background:rgba(180,117,60,.22);color:#8a4f1d}
 .badge-muted{background:var(--bg);color:var(--muted);border:1px solid var(--border)}
@@ -223,6 +230,22 @@ th{font-weight:700;background:var(--bg)}
   border-radius:12px;
   padding:.95rem 1.05rem;
   line-height:1.6;
+}
+.modal-backdrop{
+  position:fixed;
+  inset:0;
+  background:rgba(23,19,14,0.58);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:1rem;
+  z-index:50;
+}
+.modal-card{
+  width:100%;
+  max-width:480px;
+  max-height:90vh;
+  overflow-y:auto;
 }
 </style>
 </head>
@@ -263,8 +286,30 @@ const DEFAULT_TESTER_ACCOUNTS=[
   {code:"cust08",defaultName:"",role:"Tester 8"}
 ];
 const DEFAULT_BASELINE_NAME="Testing 1 (Website Lama)";
+const ALL_PROTO_LABEL="Semua Prototype";
 
-const KEY_CASES="dcika_utk_cases", KEY_RESULTS="dcika_utk_results", KEY_QUESTIONS="dcika_utk_questions", KEY_INTERVIEW="dcika_utk_interview", KEY_CODES="dcika_utk_codes", KEY_TESTERS="dcika_utk_testers", KEY_SUS="dcika_utk_sus";
+const DEFAULT_SUS_ITEMS=[
+  {text:"Saya pikir saya akan sering menggunakan prototype/sistem ini.",reverse:false},
+  {text:"Saya merasa prototype ini rumit untuk digunakan.",reverse:true},
+  {text:"Saya pikir prototype ini mudah untuk digunakan.",reverse:false},
+  {text:"Saya membutuhkan bantuan orang lain (teknis) untuk bisa menggunakan prototype ini.",reverse:true},
+  {text:"Saya merasa berbagai fitur dalam prototype ini terintegrasi/terhubung dengan baik.",reverse:false},
+  {text:"Saya pikir ada terlalu banyak hal yang tidak konsisten pada prototype ini.",reverse:true},
+  {text:"Saya membayangkan kebanyakan orang akan belajar menggunakan prototype ini dengan sangat cepat.",reverse:false},
+  {text:"Saya merasa prototype ini sangat rumit/berbelit-belit untuk digunakan.",reverse:true},
+  {text:"Saya merasa percaya diri saat menggunakan prototype ini.",reverse:false},
+  {text:"Saya perlu mempelajari banyak hal dulu sebelum bisa menggunakan prototype ini dengan baik.",reverse:true}
+];
+
+const KEY_CASES="dcika_utk_cases";
+const KEY_RESULTS="dcika_utk_results";
+const KEY_QUESTIONS="dcika_utk_questions";
+const KEY_SUS_Q="dcika_utk_sus_questions";
+const KEY_INTERVIEW="dcika_utk_interview";
+const KEY_CODES="dcika_utk_codes";
+const KEY_TESTERS="dcika_utk_testers";
+const KEY_SUS="dcika_utk_sus";
+
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
 const newId=(p)=>p+Date.now()+Math.random().toString(36).slice(2,7);
@@ -294,6 +339,36 @@ function normalizeTesterList(list){
   return out;
 }
 
+function buildDefaultSusQuestions(proto=ALL_PROTO_LABEL){
+  return DEFAULT_SUS_ITEMS.map((item,i)=>({
+    id:newId("sq")+i,
+    susId:"SUS-"+String(i+1).padStart(2,"0"),
+    prototype:proto,
+    text:item.text,
+    reverse:!!item.reverse
+  }));
+}
+
+function normalizeQuestionsList(list){
+  return (Array.isArray(list)?list:[]).map(q=>({
+    id: q.id || newId("q"),
+    wawancaraId: q.wawancaraId ? String(q.wawancaraId).trim() : "",
+    prototype: (q.prototype && String(q.prototype).trim()) ? String(q.prototype).trim() : ALL_PROTO_LABEL,
+    category: String(q.category||"").trim(),
+    text: String(q.text||"").trim()
+  })).filter(q=>q.text);
+}
+
+function normalizeSusQuestionsList(list){
+  return (Array.isArray(list)?list:[]).map((q,idx)=>({
+    id: q.id || newId("sq")+idx,
+    susId: q.susId ? String(q.susId).trim() : "",
+    prototype: (q.prototype && String(q.prototype).trim()) ? String(q.prototype).trim() : ALL_PROTO_LABEL,
+    text: String(q.text||"").trim(),
+    reverse: !!q.reverse
+  })).filter(q=>q.text);
+}
+
 let state={
   view:"login",
   participant:null,
@@ -315,10 +390,11 @@ let state={
       figma:""}
   ]),
   results: load(KEY_RESULTS,[]),
-  questions: load(KEY_QUESTIONS,[
-    {id:"q1",category:"Pertanyaan Umum",text:"Apa bagian yang paling sulit atau membingungkan dari prototype ini?"},
-    {id:"q2",category:"Pertanyaan Eksplorasi Kebutuhan dan Harapan",text:"Apa saran perbaikan yang kamu punya untuk prototype ini?"}
-  ]),
+  questions: normalizeQuestionsList(load(KEY_QUESTIONS,[
+    {id:"q1",prototype:ALL_PROTO_LABEL,wawancaraId:"WC-01",category:"Pertanyaan Umum",text:"Apa bagian yang paling sulit atau membingungkan dari prototype ini?"},
+    {id:"q2",prototype:ALL_PROTO_LABEL,wawancaraId:"WC-02",category:"Pertanyaan Eksplorasi Kebutuhan dan Harapan",text:"Apa saran perbaikan yang kamu punya untuk prototype ini?"}
+  ])),
+  susQuestions: normalizeSusQuestionsList(load(KEY_SUS_Q,buildDefaultSusQuestions(ALL_PROTO_LABEL))),
   interview: load(KEY_INTERVIEW,[]),
   susAnswers: load(KEY_SUS,[]),
   idx:0,
@@ -329,17 +405,34 @@ let state={
   adminUser:null,
   modSession:null,
   editingCaseId:null,
+  editingQuestionId:null,
+  editingSusId:null,
   editingResultId:null,
   editingInterviewId:null,
+  caseProtoFilter:"__all__",
+  questionProtoFilter:"__all__",
+  susProtoFilter:"__all__",
   showManualT1Form:false,
   compareBefore:null,
   compareAfter:null,
-  lastProto:null
+  lastProto:null,
+  lastQuestionProto:null,
+  lastSusProto:null,
+  importModal:null
 };
 
 /* ---- data write helpers: Firestore kalau aktif, localStorage kalau tidak ---- */
 function saveCases(){ if(fbReady){ fbDb.collection("config").doc("cases").set({list:state.cases}); } else { save(KEY_CASES,state.cases); render(); } }
-function saveQuestions(){ if(fbReady){ fbDb.collection("config").doc("questions").set({list:state.questions}); } else { save(KEY_QUESTIONS,state.questions); render(); } }
+function saveQuestions(){
+  state.questions=normalizeQuestionsList(state.questions);
+  if(fbReady){ fbDb.collection("config").doc("questions").set({list:state.questions}); }
+  else { save(KEY_QUESTIONS,state.questions); render(); }
+}
+function saveSusQuestions(){
+  state.susQuestions=normalizeSusQuestionsList(state.susQuestions);
+  if(fbReady){ fbDb.collection("config").doc("susQuestions").set({list:state.susQuestions}); }
+  else { save(KEY_SUS_Q,state.susQuestions); render(); }
+}
 function saveCodeOwners(){ if(fbReady){ fbDb.collection("config").doc("codeOwners").set({map:state.codeOwners}); } else { save(KEY_CODES,state.codeOwners); } }
 function saveTesterAccounts(){
   state.testerAccounts=normalizeTesterList(state.testerAccounts);
@@ -415,7 +508,11 @@ function initSync(){
     render();
   });
   fbDb.collection("config").doc("questions").onSnapshot(s=>{
-    if(s.exists && s.data().list) state.questions=s.data().list; else fbDb.collection("config").doc("questions").set({list:state.questions});
+    if(s.exists && s.data().list) state.questions=normalizeQuestionsList(s.data().list); else fbDb.collection("config").doc("questions").set({list:state.questions});
+    render();
+  });
+  fbDb.collection("config").doc("susQuestions").onSnapshot(s=>{
+    if(s.exists && s.data().list) state.susQuestions=normalizeSusQuestionsList(s.data().list); else fbDb.collection("config").doc("susQuestions").set({list:state.susQuestions});
     render();
   });
   fbDb.collection("config").doc("testerAccounts").onSnapshot(s=>{
@@ -456,8 +553,11 @@ function logoutAdmin(){
   state.adminAuthed=false;
   state.adminUser=null;
   state.editingCaseId=null;
+  state.editingQuestionId=null;
+  state.editingSusId=null;
   state.editingResultId=null;
   state.editingInterviewId=null;
+  state.importModal=null;
   state.view="adminLogin";
   render();
 }
@@ -476,8 +576,13 @@ function render(){
   else if(state.view==="adminModerate") app.appendChild(viewAdminModerate());
   else if(state.view==="adminCases") app.appendChild(viewAdminCases());
   else if(state.view==="adminQuestions") app.appendChild(viewAdminQuestions());
+  else if(state.view==="adminSus") app.appendChild(viewAdminSus());
   else if(state.view==="adminTesters") app.appendChild(viewAdminTesters());
   else if(state.view==="adminResults") app.appendChild(viewAdminResults());
+
+  if(state.importModal){
+    app.appendChild(renderImportTargetModal());
+  }
 }
 
 function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;}
@@ -499,6 +604,88 @@ function fmtTime(s){
   const secNum=Math.max(0,Math.round(Number(s)));
   const m=Math.floor(secNum/60),sec=secNum%60;
   return `${String(m).padStart(2,"0")}:${String(sec).padStart(2,"0")}`;
+}
+
+function allPrototypeNames(includeAllLabel=false){
+  const set=new Set();
+  state.cases.forEach(c=>{ if(c.prototype && c.prototype.trim()) set.add(c.prototype.trim()); });
+  state.questions.forEach(q=>{ if(q.prototype && q.prototype.trim() && q.prototype.trim()!==ALL_PROTO_LABEL) set.add(q.prototype.trim()); });
+  state.susQuestions.forEach(q=>{ if(q.prototype && q.prototype.trim() && q.prototype.trim()!==ALL_PROTO_LABEL) set.add(q.prototype.trim()); });
+  const arr=[...set];
+  return includeAllLabel ? [ALL_PROTO_LABEL, ...arr] : arr;
+}
+
+/* ====== Modal pemilihan prototype saat import file Excel tanpa kolom Prototype ====== */
+function openImportTargetModal({title,description,defaultProto,onConfirm}){
+  state.importModal={title,description,defaultProto:defaultProto||ALL_PROTO_LABEL,onConfirm};
+  render();
+}
+
+function renderImportTargetModal(){
+  const m=state.importModal;
+  const backdrop=el("div","modal-backdrop");
+  const card=el("div","card modal-card p-6");
+  card.appendChild(el("div","text-lg font-bold mb-1.5",m.title));
+  const desc=el("div","text-sm mb-4",m.description);
+  desc.style.color="var(--muted)";
+  card.appendChild(desc);
+
+  const protoOptions=allPrototypeNames(true);
+  const sel=document.createElement("select");
+  sel.innerHTML=protoOptions.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("")+`<option value="__new__">+ Prototype baru...</option>`;
+  if(protoOptions.includes(m.defaultProto)) sel.value=m.defaultProto;
+
+  const newProtoIn=document.createElement("input");
+  newProtoIn.placeholder="Ketik nama prototype baru (contoh: D'Cika PRO)";
+  newProtoIn.style.marginTop="8px";
+  newProtoIn.style.display="none";
+  sel.onchange=()=>{ newProtoIn.style.display=sel.value==="__new__"?"block":"none"; };
+
+  const wrap=el("div");
+  wrap.append(sel,newProtoIn);
+  card.appendChild(fieldGroup("Masukkan ke Prototype / Versi:",wrap));
+
+  const btnRow=el("div","flex gap-2.5 justify-end mt-4 flex-wrap");
+  const cancelBtn=el("button","btn-outline","Batal");
+  cancelBtn.onclick=()=>{ state.importModal=null; render(); };
+  const okBtn=el("button","btn","Lanjut Import");
+  okBtn.onclick=()=>{
+    const chosen = sel.value==="__new__" ? newProtoIn.value.trim() : sel.value;
+    if(!chosen) return alert("Pilih atau isi nama prototype terlebih dahulu.");
+    const cb=m.onConfirm;
+    state.importModal=null;
+    render();
+    cb(chosen);
+  };
+  btnRow.append(cancelBtn,okBtn);
+  card.appendChild(btnRow);
+  backdrop.appendChild(card);
+  return backdrop;
+}
+
+/* ====== Helper Prototype Selector Reusable di Form ====== */
+function createPrototypePicker({includeAll=false,initialValue="",fallbackLast=null,placeholder="Nama prototype baru (contoh: D'Cika PRO, Prototype B)"}){
+  const opts=allPrototypeNames(includeAll);
+  const wrap=el("div","space-y-2.5");
+  let sel=null;
+  if(opts.length){
+    sel=document.createElement("select");
+    sel.innerHTML=opts.map(p=>`<option value="${esc(p)}">${esc(p===ALL_PROTO_LABEL ? ALL_PROTO_LABEL+" (muncul di semua versi)" : p)}</option>`).join("")+`<option value="__new__">+ Prototype baru...</option>`;
+    const target=initialValue || fallbackLast || (includeAll?ALL_PROTO_LABEL:opts[0]);
+    if(target && opts.includes(target)) sel.value=target;
+    wrap.appendChild(sel);
+  }
+  const protoNew=document.createElement("input");
+  protoNew.placeholder=placeholder;
+  protoNew.style.display=opts.length?"none":"block";
+  if(sel) sel.onchange=()=>{ protoNew.style.display=sel.value==="__new__"?"block":"none"; };
+  wrap.appendChild(protoNew);
+
+  const getValue=()=>{
+    if(sel && sel.value!=="__new__") return sel.value.trim();
+    return protoNew.value.trim();
+  };
+  return {wrap,getValue,sel,protoNew};
 }
 
 /* ====== STATUS, TSR & METRIK HELPER (termasuk Blocked & N/A) ====== */
@@ -559,24 +746,37 @@ function calcMetrics(rows){
   };
 }
 
-/* ====== SUS (System Usability Scale) — kepuasan level sistem, sekali per sesi ====== */
-const SUS_ITEMS=[
-  {text:"Saya pikir saya akan sering menggunakan prototype/sistem ini.",reverse:false},
-  {text:"Saya merasa prototype ini rumit untuk digunakan.",reverse:true},
-  {text:"Saya pikir prototype ini mudah untuk digunakan.",reverse:false},
-  {text:"Saya membutuhkan bantuan orang lain (teknis) untuk bisa menggunakan prototype ini.",reverse:true},
-  {text:"Saya merasa berbagai fitur dalam prototype ini terintegrasi/terhubung dengan baik.",reverse:false},
-  {text:"Saya pikir ada terlalu banyak hal yang tidak konsisten pada prototype ini.",reverse:true},
-  {text:"Saya membayangkan kebanyakan orang akan belajar menggunakan prototype ini dengan sangat cepat.",reverse:false},
-  {text:"Saya merasa prototype ini sangat rumit/berbelit-belit untuk digunakan.",reverse:true},
-  {text:"Saya merasa percaya diri saat menggunakan prototype ini.",reverse:false},
-  {text:"Saya perlu mempelajari banyak hal dulu sebelum bisa menggunakan prototype ini dengan baik.",reverse:true}
-];
-function computeSUS(answers){
-  let total=0;
-  SUS_ITEMS.forEach((item,i)=>{ const v=Number(answers[i]); total += item.reverse ? (5-v) : (v-1); });
-  return Math.round(total*2.5*10)/10;
+/* ====== SUS (System Usability Scale) — dinamis per prototype ====== */
+function susQuestionsForProto(proto){
+  const p=(proto||"").trim();
+  const specific=state.susQuestions.filter(q=>(q.prototype||"").trim()===p && p);
+  if(specific.length) return specific;
+  const shared=state.susQuestions.filter(q=>{
+    const qp=(q.prototype||"").trim();
+    return !qp || qp===ALL_PROTO_LABEL;
+  });
+  if(shared.length) return shared;
+  return buildDefaultSusQuestions(p || ALL_PROTO_LABEL);
 }
+
+function susCode(sq){
+  if(sq.susId && String(sq.susId).trim()) return String(sq.susId).trim();
+  const p=(sq.prototype||ALL_PROTO_LABEL).trim();
+  const g=state.susQuestions.filter(x=>(x.prototype||ALL_PROTO_LABEL).trim()===p);
+  const idx=g.findIndex(x=>x.id===sq.id);
+  return "SUS-"+String((idx>=0?idx:0)+1).padStart(2,"0");
+}
+
+function computeSUS(answers, items){
+  const list=(Array.isArray(items) && items.length) ? items : DEFAULT_SUS_ITEMS;
+  const n=list.length;
+  if(!n) return 0;
+  let total=0;
+  list.forEach((item,i)=>{ const v=Number(answers[i]); total += item.reverse ? (5-v) : (v-1); });
+  const factor=100/(4*n); // = 2.5 saat jumlah pernyataan standar n = 10
+  return Math.round(total*factor*10)/10;
+}
+
 function susGrade(score){
   if(score>=84.1) return "A+";
   if(score>=80.8) return "A";
@@ -590,6 +790,7 @@ function susGrade(score){
   if(score>=51.7) return "D";
   return "F";
 }
+
 function susMetricsFor(proto){
   const rows=state.susAnswers.filter(r=>r.prototype===proto);
   if(!rows.length) return {count:0,avg:null,grade:null};
@@ -597,27 +798,49 @@ function susMetricsFor(proto){
   return {count:rows.length,avg,grade:susGrade(avg)};
 }
 
+function parseSusReverse(rawVal, fallbackIndex){
+  const s=String(rawVal??"").trim().toLowerCase();
+  if(!s) return (fallbackIndex % 2 === 1); // Default Brooke: item genap (index ganjil) = negatif
+  if(["negatif","negative","reverse","terbalik","true","ya","yes","1","5-v","genap","-"].some(k=>s===k || s.includes("negatif") || s.includes("negative") || s.includes("reverse") || s.includes("5-v") || s.includes("terbalik"))){
+    return true;
+  }
+  return false;
+}
+
 function caseCode(tc){ if(tc.conditionId && String(tc.conditionId).trim()) return String(tc.conditionId).trim(); const g=state.cases.filter(c=>c.prototype===tc.prototype); return "TC-"+String(g.findIndex(c=>c.id===tc.id)+1).padStart(2,"0"); }
-function questionCode(q){ return "WC-"+String(state.questions.findIndex(x=>x.id===q.id)+1).padStart(2,"0"); }
+function questionCode(q){
+  if(q.wawancaraId && String(q.wawancaraId).trim()) return String(q.wawancaraId).trim();
+  const p=(q.prototype||ALL_PROTO_LABEL).trim();
+  const g=state.questions.filter(x=>(x.prototype||ALL_PROTO_LABEL).trim()===p);
+  const idx=g.findIndex(x=>x.id===q.id);
+  return "WC-"+String((idx>=0?idx:0)+1).padStart(2,"0");
+}
 function casesForProto(proto){ return state.cases.filter(c=>c.prototype===proto); }
 function currentCases(){ return casesForProto(state.selectedPrototype); }
+function questionsForProto(proto){
+  const p=(proto||"").trim();
+  return state.questions.filter(q=>{
+    const qp=(q.prototype||ALL_PROTO_LABEL).trim();
+    return qp===ALL_PROTO_LABEL || qp===p;
+  });
+}
 
 function header(){
   const h=el("div","flex items-center justify-between mb-6 pt-2 flex-wrap gap-3");
   h.appendChild(el("div","font-bold text-lg",`🧁 Usability Testing <span style="color:var(--muted);font-weight:400">— D'Cika Prototype</span>`));
   const nav=el("div","flex gap-2.5 text-sm items-center flex-wrap");
-  const t1=el("div","tab"+(["login","task","seq","interview","finished"].includes(state.view)?" active":""),"Tester");
+  const t1=el("div","tab"+(["login","task","seq","interview","sus","finished"].includes(state.view)?" active":""),"Tester");
   t1.onclick=()=>{
     if(!state.participant){ state.view="login"; }
     else if(state.view==="finished"){ state.view="finished"; }
-    else if(["seq","interview"].includes(state.view)){ /* tetap di langkah input aktif */ }
+    else if(["seq","interview","sus"].includes(state.view)){ /* tetap di langkah input aktif */ }
     else { state.view="task"; }
     render();
   };
   const t2=el("div","tab"+(state.view.startsWith("admin")?" active":""),"Admin");
   t2.onclick=()=>{state.view=state.adminAuthed?"adminModerate":"adminLogin";render();};
   nav.append(t1,t2);
-  if(state.participant && ["task","seq","interview","finished"].includes(state.view)){
+  if(state.participant && ["task","seq","interview","sus","finished"].includes(state.view)){
     const lockBtn=el("button","btn-outline","🔒 Keluar Sesi");
     lockBtn.onclick=()=>{
       if(state.view==="finished" || confirm("Keluar dan kunci sesi tester ini?")){
@@ -655,7 +878,7 @@ function viewLogin(){
       <li>Pilih jenis sesi sesuai arahan peneliti:
         <ul class="list-disc ml-5 mt-1.5 space-y-1.5">
           <li><b>Moderated (didampingi peneliti):</b> Kamu hanya membaca skenario tugas dan menjalankan prototype yang dibagikan peneliti. Waktu, status, dan penilaian dicatat oleh peneliti di layar Admin.</li>
-          <li><b>Unmoderated (mandiri):</b> Prototype Figma tampil langsung di layar ini. Baca skenario tugas, tekan tombol timer, selesaikan tugas secara mandiri pada prototype, lalu isi penilaian dan wawancara.</li>
+          <li><b>Unmoderated (mandiri):</b> Prototype Figma tampil langsung di layar ini. Baca skenario tugas, tekan tombol timer, selesaikan tugas secara mandiri pada prototype, lalu isi penilaian, wawancara, dan kuesioner SUS.</li>
         </ul>
       </li>
       <li>Selesaikan setiap skenario tugas secara berurutan tanpa panduan langkah demi langkah agar pengujian berjalan alami.</li>
@@ -748,7 +971,7 @@ function viewTask(){
   const isUnmod = state.sessionMode==="Unmoderated";
   if(state.idx>=cases.length){
     if(!isUnmod){ state.view="finished"; return viewFinished(); }
-    state.view = state.questions.length ? "interview" : "sus";
+    state.view = questionsForProto(state.selectedPrototype).length ? "interview" : "sus";
     return state.view==="interview" ? viewInterview() : viewSUS();
   }
   const tc=cases[state.idx];
@@ -931,14 +1154,15 @@ function renderRecordingForm({participant,accessCode,pic,mode,recordedBy,tc,elap
   return w;
 }
 
-function renderInterviewForm({participant,accessCode,pic,mode,onSaved}){
+function renderInterviewForm({participant,accessCode,pic,mode,prototype,onSaved}){
+  const qList=questionsForProto(prototype);
   const w=el("div","card p-6 sm:p-7");
   w.appendChild(el("div","text-lg font-bold mb-1.5",`Sesi Wawancara — ${esc(participant)}`));
-  const sub=el("div","text-sm mb-5","Catat jawaban berdasarkan pengalaman menguji prototype tadi.");
+  const sub=el("div","text-sm mb-5",`Catat jawaban berdasarkan pengalaman menguji ${prototype?`<b>${esc(prototype)}</b>`:"prototype"} tadi (${qList.length} pertanyaan).`);
   sub.style.color="var(--muted)";
   w.appendChild(sub);
   let lastCat=null;
-  const boxes=state.questions.map(q=>{
+  const boxes=qList.map(q=>{
     if(q.category && q.category!==lastCat){
       w.appendChild(el("div","font-bold mt-4 mb-2.5 text-sm","📂 "+esc(q.category)));
       lastCat=q.category;
@@ -953,8 +1177,19 @@ function renderInterviewForm({participant,accessCode,pic,mode,onSaved}){
   submit.onclick=()=>{
     const ts=new Date().toISOString();
     boxes.filter(b=>b.ta.value.trim()).forEach(b=>{
-      addInterview({id:newId("iv"),participant,accessCode:accessCode||"",pic:pic||"",mode,
-        wawancaraId:questionCode(b.q),category:b.q.category||"",question:b.q.text,answer:b.ta.value.trim(),timestamp:ts});
+      addInterview({
+        id:newId("iv"),
+        participant,
+        accessCode:accessCode||"",
+        pic:pic||"",
+        mode,
+        prototype:prototype||"",
+        wawancaraId:questionCode(b.q),
+        category:b.q.category||"",
+        question:b.q.text,
+        answer:b.ta.value.trim(),
+        timestamp:ts
+      });
     });
     onSaved();
   };
@@ -974,7 +1209,7 @@ function viewSEQ(){
     elapsed:state.elapsed,
     onSaved:()=>{
       state.idx++; state.elapsed=0;
-      state.view = state.idx>=currentCases().length ? (state.questions.length?"interview":"sus") : "task";
+      state.view = state.idx>=currentCases().length ? (questionsForProto(state.selectedPrototype).length?"interview":"sus") : "task";
       render();
     }
   });
@@ -986,19 +1221,20 @@ function viewInterview(){
     accessCode:state.accessCode,
     pic:state.pic,
     mode:state.sessionMode,
+    prototype:state.selectedPrototype,
     onSaved:()=>{ state.view="sus"; render(); }
   });
 }
 
 function renderSUSForm({participant,pic,mode,prototype,onSaved}){
+  const items=susQuestionsForProto(prototype);
   const w=el("div","card p-6 sm:p-7");
   w.appendChild(el("div","text-lg font-bold mb-1.5","Kuesioner SUS (System Usability Scale)"));
-  const sub=el("div","text-sm mb-5","Penilaian terhadap PROTOTYPE/SISTEM secara KESELURUHAN (bukan per tugas) — diisi sekali di akhir sesi. 1 = Sangat Tidak Setuju, 5 = Sangat Setuju.");
+  const sub=el("div","text-sm mb-5",`Penilaian terhadap <b>${esc(prototype||"prototype/sistem")}</b> secara keseluruhan — ${items.length} pernyataan diisi sekali di akhir sesi. 1 = Sangat Tidak Setuju, 5 = Sangat Setuju.`);
   sub.style.color="var(--muted)";
   w.appendChild(sub);
-  const answers=new Array(10).fill(null);
-  const rows=[];
-  SUS_ITEMS.forEach((item,i)=>{
+  const answers=new Array(items.length).fill(null);
+  items.forEach((item,i)=>{
     const scale=el("div","flex gap-2.5 flex-wrap items-center");
     for(let v=1;v<=5;v++){
       const b=el("button","btn-outline mono",""+v);
@@ -1016,14 +1252,24 @@ function renderSUSForm({participant,pic,mode,prototype,onSaved}){
     lblRow.innerHTML="<span>1 = Sangat Tidak Setuju</span><span>5 = Sangat Setuju</span>";
     const wrap=el("div");
     wrap.append(scale,lblRow);
-    w.appendChild(fieldGroup(`${i+1}. ${esc(item.text)}`,wrap));
-    rows.push(wrap);
+    w.appendChild(fieldGroup(`${susCode(item)}. ${esc(item.text)}`,wrap));
   });
   const submit=el("button","btn mt-2","Simpan Penilaian SUS");
   submit.onclick=()=>{
-    if(answers.some(a=>a===null)) return alert("Isi semua 10 pernyataan dulu ya.");
-    const score=computeSUS(answers);
-    addSUS({id:newId("sus"),participant,pic:pic||"",mode,prototype:prototype||"",answers,score,timestamp:new Date().toISOString()});
+    if(answers.some(a=>a===null)) return alert(`Isi semua ${items.length} pernyataan dulu ya.`);
+    const score=computeSUS(answers,items);
+    addSUS({
+      id:newId("sus"),
+      participant,
+      pic:pic||"",
+      mode,
+      prototype:prototype||"",
+      answers,
+      questionCount:items.length,
+      itemsSnapshot:items.map(it=>({code:susCode(it),text:it.text,reverse:!!it.reverse})),
+      score,
+      timestamp:new Date().toISOString()
+    });
     onSaved();
   };
   w.appendChild(submit);
@@ -1054,7 +1300,7 @@ function viewFinished(){
 function viewAdminLogin(){
   const w=el("div","card p-6 sm:p-7 max-w-lg mx-auto");
   w.appendChild(el("div","text-xl font-bold mb-1.5","Login Admin"));
-  const sub=el("div","text-sm mb-5","Masuk untuk mengelola test case, akun tester, sesi moderated, dan laporan hasil.");
+  const sub=el("div","text-sm mb-5","Masuk untuk mengelola test case, pertanyaan wawancara & SUS, akun tester, sesi moderated, dan laporan hasil.");
   sub.style.color="var(--muted)";
   w.appendChild(sub);
 
@@ -1083,6 +1329,7 @@ function adminTabs(active){
     ["moderate","adminModerate","🎙️ Moderate Testing"],
     ["cases","adminCases","📋 Kelola Test Case"],
     ["questions","adminQuestions","🗣 Wawancara"],
+    ["sus","adminSus","📐 Kelola SUS"],
     ["testers","adminTesters","👥 Akun Tester"],
     ["results","adminResults","📊 Hasil & Export"]
   ];
@@ -1102,7 +1349,7 @@ function viewAdminModerate(){
   if(!ms){
     const card=el("div","card p-6 sm:p-7");
     card.appendChild(el("div","text-lg font-bold mb-1.5","Mulai Sesi Moderated Testing"));
-    const sub=el("div","text-sm mb-5","Khusus layar Admin/Moderator untuk mengukur timer, status TSR (termasuk Blocked & N/A), SEQ, catatan, dan wawancara saat mendampingi partisipan.");
+    const sub=el("div","text-sm mb-5","Khusus layar Admin/Moderator untuk mengukur timer, status TSR (termasuk Blocked & N/A), SEQ, catatan, wawancara, dan kuesioner SUS saat mendampingi partisipan.");
     sub.style.color="var(--muted)";
     card.appendChild(sub);
 
@@ -1161,7 +1408,7 @@ function viewAdminModerate(){
 
   if(ms.step==="task"){
     if(ms.idx>=cases.length){
-      ms.step = state.questions.length ? "interview" : "sus";
+      ms.step = questionsForProto(ms.prototype).length ? "interview" : "sus";
       render(); return w;
     }
     const tc=cases[ms.idx];
@@ -1204,7 +1451,7 @@ function viewAdminModerate(){
       elapsed:state.elapsed,
       onSaved:()=>{
         ms.idx++; state.elapsed=0;
-        ms.step = ms.idx>=cases.length ? (state.questions.length?"interview":"sus") : "task";
+        ms.step = ms.idx>=cases.length ? (questionsForProto(ms.prototype).length?"interview":"sus") : "task";
         render();
       }
     }));
@@ -1214,6 +1461,7 @@ function viewAdminModerate(){
       accessCode:"",
       pic:ms.pic,
       mode:"Moderated",
+      prototype:ms.prototype,
       onSaved:()=>{ ms.step="sus"; render(); }
     }));
   } else if(ms.step==="sus"){
@@ -1227,7 +1475,7 @@ function viewAdminModerate(){
   } else {
     const fin=el("div","card p-7 text-center");
     fin.appendChild(el("div","text-xl font-bold mb-2","Sesi Moderate Selesai 🎉"));
-    fin.appendChild(el("div","mb-5 text-sm",`Seluruh hasil testing & wawancara untuk <b>${esc(ms.participant)}</b> sudah tersimpan.`));
+    fin.appendChild(el("div","mb-5 text-sm",`Seluruh hasil testing, wawancara & SUS untuk <b>${esc(ms.participant)}</b> sudah tersimpan.`));
     const nextP=el("button","btn","Moderate Partisipan Berikutnya");
     nextP.onclick=()=>{ resetModSession(); render(); };
     fin.appendChild(nextP);
@@ -1395,6 +1643,69 @@ function viewAdminTesters(){
   return w;
 }
 
+/* ==================== HELPER MERGE PER PROTOTYPE ==================== */
+function mergeItemsByPrototype({existingList,importedList,itemLabel,keyFn}){
+  const importedProtos=[...new Set(importedList.map(x=>x.prototype))];
+  const existingProtos=new Set(existingList.map(x=>x.prototype));
+  const overlappingProtos=importedProtos.filter(p=>existingProtos.has(p));
+
+  let replaceSameProtoOnly=false;
+  if(overlappingProtos.length){
+    const keepAndAppend=confirm(
+      `Ditemukan ${importedList.length} ${itemLabel} untuk "${importedProtos.join(", ")}".\n\n`+
+      `Prototype "${overlappingProtos.join(", ")}" sudah memiliki data di sistem.\n`+
+      `• Klik OK untuk MENAMBAHKAN ${itemLabel} yang belum ada saja (aman, tidak menimpa data lama maupun prototype lain).\n`+
+      `• Klik Cancel untuk MEMPERBARUI isi prototype "${overlappingProtos.join(", ")}" saja (prototype lain tetap aman).`
+    );
+    replaceSameProtoOnly=!keepAndAppend;
+  }
+
+  let nextList=[];
+  let addedCount=0;
+  let skippedCount=0;
+  let replacedProtos=[];
+
+  if(replaceSameProtoOnly){
+    const keptOthers=existingList.filter(x=>!overlappingProtos.includes(x.prototype));
+    nextList=[...keptOthers, ...importedList];
+    addedCount=importedList.length;
+    replacedProtos=overlappingProtos;
+  } else {
+    const existingKeys=new Set(existingList.map(keyFn));
+    const toAppend=[];
+    importedList.forEach(item=>{
+      const k=keyFn(item);
+      if(existingKeys.has(k)){
+        skippedCount++;
+      } else {
+        existingKeys.add(k);
+        toAppend.push(item);
+      }
+    });
+    nextList=[...existingList, ...toAppend];
+    addedCount=toAppend.length;
+  }
+
+  return {nextList,addedCount,skippedCount,replacedProtos,importedProtos};
+}
+
+function renderProtoSummaryFilterBar({title,entries,totalCount,unitLabel,activeFilter,onFilterChange}){
+  const bar=el("div","card p-3.5 mb-4 flex items-center justify-between gap-2.5 flex-wrap text-xs");
+  bar.appendChild(el("div","font-semibold",`📚 ${title} (${entries.length} versi · total ${totalCount} ${unitLabel}):`));
+  const pills=el("div","flex gap-2 flex-wrap");
+  const allBtn=el("button","badge badge-btn"+(activeFilter==="__all__"?" active":""),`Semua (${totalCount})`);
+  allBtn.onclick=()=>onFilterChange("__all__");
+  pills.appendChild(allBtn);
+  entries.forEach(([proto,arr])=>{
+    const b=el("button","badge badge-btn"+(activeFilter===proto?" active":""),`${esc(proto)}: ${arr.length}`);
+    b.onclick=()=>onFilterChange(activeFilter===proto?"__all__":proto);
+    pills.appendChild(b);
+  });
+  bar.appendChild(pills);
+  return bar;
+}
+
+/* ==================== TAB KELOLA TEST CASE ==================== */
 function buildCaseForm({titleText,initialCase,submitLabel,onSave,onCancel}){
   const form=el("div","card p-6 mb-5");
   form.appendChild(el("div","text-lg font-bold mb-1.5",titleText));
@@ -1402,22 +1713,18 @@ function buildCaseForm({titleText,initialCase,submitLabel,onSave,onCancel}){
   hint.style.color="var(--muted)";
   form.appendChild(hint);
 
-  const protoNames=[...new Set(state.cases.map(c=>c.prototype).filter(Boolean))];
-  let protoSel=null;
-  const protoWrap=el("div","space-y-3");
-  if(protoNames.length){
-    protoSel=document.createElement("select");
-    protoSel.innerHTML = protoNames.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("") + `<option value="__new__">+ Prototype baru...</option>`;
-    const targetProto = initialCase ? initialCase.prototype : state.lastProto;
-    if(targetProto && protoNames.includes(targetProto)) protoSel.value=targetProto;
-    protoWrap.appendChild(protoSel);
-  }
-  const protoNew=document.createElement("input");
-  protoNew.placeholder="Nama prototype baru (contoh: D'Cika PRO (Admin), Prototype B)";
-  protoNew.style.display = protoNames.length ? "none" : "block";
-  if(protoSel) protoSel.onchange=()=>{ protoNew.style.display = protoSel.value==="__new__" ? "block" : "none"; };
-  protoWrap.appendChild(protoNew);
-  form.appendChild(fieldGroup("Prototype / Versi",protoWrap));
+  const protoPicker=createPrototypePicker({
+    includeAll:false,
+    initialValue:initialCase?.prototype||"",
+    fallbackLast:state.lastProto,
+    placeholder:"Nama prototype baru (contoh: D'Cika PRO (Admin), Prototype B)"
+  });
+  form.appendChild(fieldGroup("Prototype / Versi",protoPicker.wrap));
+
+  const cidIn=document.createElement("input");
+  cidIn.placeholder="Opsional (contoh: TC-01). Kosongkan agar otomatis berurutan.";
+  cidIn.value=initialCase?.conditionId||"";
+  form.appendChild(fieldGroup("Condition ID (Opsional)",cidIn));
 
   const t=document.createElement("input");
   t.placeholder="Contoh: Login Admin Pusat (Sign In)";
@@ -1480,11 +1787,11 @@ function buildCaseForm({titleText,initialCase,submitLabel,onSave,onCancel}){
   const btnRow=el("div","flex gap-3 flex-wrap mt-4");
   const add=el("button","btn",submitLabel);
   add.onclick=()=>{
-    const protoVal = (protoSel && protoSel.value!=="__new__") ? protoSel.value : protoNew.value.trim();
+    const protoVal=protoPicker.getValue();
     if(!protoVal) return alert("Isi/pilih nama prototype dulu ya.");
     if(!t.value.trim()) return alert("Judul tugas (Condition) wajib diisi.");
     const cleanFigma=extractFigmaSrc(f.value);
-    onSave({prototype:protoVal,title:t.value.trim(),scenario:sc.value.trim(),steps:draftSteps,figma:cleanFigma});
+    onSave({prototype:protoVal,conditionId:cidIn.value.trim(),title:t.value.trim(),scenario:sc.value.trim(),steps:draftSteps,figma:cleanFigma});
   };
   btnRow.appendChild(add);
   if(onCancel){
@@ -1502,137 +1809,153 @@ function handleImportTestCases(file){
   reader.onload=(e)=>{
     try{
       const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"});
-      const tcSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("test")) || wb.SheetNames[0];
-      const tcRows=XLSX.utils.sheet_to_json(wb.Sheets[tcSheetName],{defval:""});
-      if(!tcRows.length) return alert("Sheet Test Case di file Excel kosong.");
-
-      const importedCases=[];
-      let cur=null;
-      let lastProto=state.lastProto || "Prototype A";
-      tcRows.forEach(row=>{
-        const norm={};
-        Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
-        const proto=norm["prototype"]||"";
-        const condId=norm["condition id"]||norm["id"]||norm["tc id"]||"";
-        const cond=norm["condition"]||norm["judul tugas"]||norm["title"]||"";
-        const desc=norm["step description"]||norm["scenario"]||norm["skenario"]||"";
-        const inp=norm["input data"]||norm["input"]||"";
-        const exp=norm["expected result"]||norm["expected"]||"";
-        const figma=extractFigmaSrc(norm["figma link"]||norm["figma"]||"");
-
-        if(proto) lastProto=proto;
-        if(cond){
-          if(cur) importedCases.push(cur);
-          cur={
-            id:newId("t"),
-            prototype:proto||lastProto,
-            conditionId:condId,
-            title:cond,
-            scenario:desc,
-            steps:[],
-            figma
-          };
-          if(inp || exp) cur.steps.push({input:inp,expected:exp});
-        } else if(cur && (inp || exp)){
-          cur.steps.push({input:inp,expected:exp});
-          if(figma && !cur.figma) cur.figma=figma;
-        }
-      });
-      if(cur) importedCases.push(cur);
-
-      let importedQuestions=[];
+      const tcSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("test"));
       const qSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("wawancara") || n.toLowerCase().includes("interview"));
+      const susSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("sus"));
+
+      const targetTcSheet = tcSheetName || (!qSheetName && !susSheetName ? wb.SheetNames[0] : null);
+      const importedCases=[];
+      if(targetTcSheet){
+        const tcRows=XLSX.utils.sheet_to_json(wb.Sheets[targetTcSheet],{defval:""});
+        let cur=null;
+        let lastProto=state.lastProto || "Prototype A";
+        tcRows.forEach(row=>{
+          const norm={};
+          Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
+          const proto=norm["prototype"]||"";
+          const condId=norm["condition id"]||norm["id"]||norm["tc id"]||"";
+          const cond=norm["condition"]||norm["judul tugas"]||norm["title"]||"";
+          const desc=norm["step description"]||norm["scenario"]||norm["skenario"]||"";
+          const inp=norm["input data"]||norm["input"]||"";
+          const exp=norm["expected result"]||norm["expected"]||"";
+          const figma=extractFigmaSrc(norm["figma link"]||norm["figma"]||"");
+
+          if(proto) lastProto=proto;
+          if(cond){
+            if(cur) importedCases.push(cur);
+            cur={
+              id:newId("t"),
+              prototype:proto||lastProto,
+              conditionId:condId,
+              title:cond,
+              scenario:desc,
+              steps:[],
+              figma
+            };
+            if(inp || exp) cur.steps.push({input:inp,expected:exp});
+          } else if(cur && (inp || exp)){
+            cur.steps.push({input:inp,expected:exp});
+            if(figma && !cur.figma) cur.figma=figma;
+          }
+        });
+        if(cur) importedCases.push(cur);
+      }
+
+      const importedQuestions=[];
       if(qSheetName){
         const qRows=XLSX.utils.sheet_to_json(wb.Sheets[qSheetName],{defval:""});
+        let lastQProto="";
         qRows.forEach(row=>{
           const norm={};
           Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
+          const protoRaw=norm["prototype"]||norm["versi"]||norm["version"]||"";
+          if(protoRaw) lastQProto=protoRaw;
           const qText=norm["pertanyaan"]||norm["question"]||"";
           const qCat=norm["kategori"]||norm["category"]||"";
-          if(qText) importedQuestions.push({id:newId("q"),category:qCat,text:qText});
+          const qId=norm["wawancara id"]||norm["id"]||norm["wc id"]||"";
+          if(qText){
+            importedQuestions.push({
+              id:newId("q"),
+              wawancaraId:qId,
+              prototype:lastQProto||ALL_PROTO_LABEL,
+              category:qCat,
+              text:qText
+            });
+          }
         });
       }
 
-      if(!importedCases.length && !importedQuestions.length){
-        return alert("Tidak ditemukan kolom Condition / Pertanyaan yang valid pada file Excel.");
+      const importedSus=[];
+      if(susSheetName){
+        const sRows=XLSX.utils.sheet_to_json(wb.Sheets[susSheetName],{defval:""});
+        let lastSProto="";
+        const protoIndexCounter={};
+        sRows.forEach(row=>{
+          const norm={};
+          Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
+          const protoRaw=norm["prototype"]||norm["versi"]||norm["version"]||"";
+          if(protoRaw) lastSProto=protoRaw;
+          const pName=lastSProto||ALL_PROTO_LABEL;
+          const sText=norm["pernyataan"]||norm["pertanyaan"]||norm["statement"]||norm["question"]||"";
+          const sId=norm["sus id"]||norm["id"]||"";
+          const sDir=norm["arah skor"]||norm["arah"]||norm["tipe"]||norm["reverse"]||norm["jenis"]||"";
+          if(sText){
+            const idxInProto=protoIndexCounter[pName]||0;
+            protoIndexCounter[pName]=idxInProto+1;
+            importedSus.push({
+              id:newId("sq")+idxInProto,
+              susId:sId,
+              prototype:pName,
+              text:sText,
+              reverse:parseSusReverse(sDir,idxInProto)
+            });
+          }
+        });
       }
 
-      let addedCasesCount=0;
-      let skippedCasesCount=0;
-      let replacedProtos=[];
+      if(!importedCases.length && !importedQuestions.length && !importedSus.length){
+        return alert("Tidak ditemukan data Test Case / Wawancara / SUS yang valid pada file Excel.");
+      }
+
+      let msg=`✅ Import selesai! Semua prototype tersimpan terpisah tanpa saling menimpa.\n\n`;
 
       if(importedCases.length){
-        const importedProtos=[...new Set(importedCases.map(c=>c.prototype))];
-        const existingProtos=new Set(state.cases.map(c=>c.prototype));
-        const overlappingProtos=importedProtos.filter(p=>existingProtos.has(p));
-
-        let replaceSameProtoOnly=false;
-        if(overlappingProtos.length){
-          const keepAndAppend=confirm(
-            `Ditemukan ${importedCases.length} test case untuk "${importedProtos.join(", ")}".\n\n`+
-            `Prototype "${overlappingProtos.join(", ")}" sudah ada di sistem.\n`+
-            `• Klik OK untuk MENAMBAHKAN test case yang belum ada saja (aman, tidak menimpa data lama maupun prototype lain).\n`+
-            `• Klik Cancel untuk MEMPERBARUI isi prototype "${overlappingProtos.join(", ")}" saja (prototype lain tetap aman).`
-          );
-          replaceSameProtoOnly=!keepAndAppend;
-        }
-
-        if(replaceSameProtoOnly){
-          // Hanya ganti test case milik prototype yang sama, pertahankan SEMUA prototype lain!
-          const keptOtherProtos=state.cases.filter(c=>!overlappingProtos.includes(c.prototype));
-          state.cases=[...keptOtherProtos, ...importedCases];
-          addedCasesCount=importedCases.length;
-          replacedProtos=overlappingProtos;
-        } else {
-          // Gabungkan semua test case baru tanpa menimpa yang lama (hindari duplikat persis dalam prototype yg sama)
-          const existingKeys=new Set(
-            state.cases.map(c=>`${(c.prototype||"").toLowerCase()}||${(c.conditionId||"").toLowerCase()}||${(c.title||"").trim().toLowerCase()}`)
-          );
-          const toAppend=[];
-          importedCases.forEach(c=>{
-            const key=`${(c.prototype||"").toLowerCase()}||${(c.conditionId||"").toLowerCase()}||${(c.title||"").trim().toLowerCase()}`;
-            if(existingKeys.has(key)){
-              skippedCasesCount++;
-            } else {
-              existingKeys.add(key);
-              toAppend.push(c);
-            }
-          });
-          state.cases=[...state.cases, ...toAppend];
-          addedCasesCount=toAppend.length;
-        }
-
+        const res=mergeItemsByPrototype({
+          existingList:state.cases,
+          importedList:importedCases,
+          itemLabel:"test case",
+          keyFn:c=>`${(c.prototype||"").toLowerCase()}||${(c.conditionId||"").toLowerCase()}||${(c.title||"").trim().toLowerCase()}`
+        });
+        state.cases=res.nextList;
         state.lastProto=importedCases[importedCases.length-1].prototype;
         saveCases();
+        const allProtos=[...new Set(state.cases.map(c=>c.prototype).filter(Boolean))];
+        msg+=`• Test case ditambahkan/diperbarui: ${res.addedCount}`;
+        if(res.skippedCount) msg+=` (${res.skippedCount} duplikat dilewati)`;
+        if(res.replacedProtos.length) msg+=` [diperbarui khusus: ${res.replacedProtos.join(", ")}]`;
+        msg+=`\n  Total test case: ${state.cases.length} (${allProtos.length} prototype)\n`;
       }
 
-      let addedQuestionsCount=0;
       if(importedQuestions.length){
-        const existingQ=new Set(state.questions.map(q=>(q.text||"").trim().toLowerCase()));
-        const uniqueNewQ=importedQuestions.filter(q=>{
-          const k=q.text.trim().toLowerCase();
-          if(existingQ.has(k)) return false;
-          existingQ.add(k);
-          return true;
+        const res=mergeItemsByPrototype({
+          existingList:state.questions,
+          importedList:importedQuestions,
+          itemLabel:"pertanyaan wawancara",
+          keyFn:q=>`${(q.prototype||ALL_PROTO_LABEL).toLowerCase()}||${(q.text||"").trim().toLowerCase()}`
         });
-        if(uniqueNewQ.length){
-          state.questions=[...state.questions, ...uniqueNewQ];
-          addedQuestionsCount=uniqueNewQ.length;
-          saveQuestions();
-        }
+        state.questions=res.nextList;
+        state.lastQuestionProto=importedQuestions[importedQuestions.length-1].prototype;
+        saveQuestions();
+        msg+=`• Pertanyaan wawancara: ${res.addedCount} ditambahkan/diperbarui`;
+        if(res.skippedCount) msg+=` (${res.skippedCount} duplikat dilewati)`;
+        msg+=` (total: ${state.questions.length})\n`;
       }
 
-      const allProtos=[...new Set(state.cases.map(c=>c.prototype).filter(Boolean))];
-      let msg=`✅ Import selesai! Semua prototype tersimpan terpisah tanpa saling menimpa.\n\n`;
-      if(importedCases.length){
-        msg+=`• Test case ditambahkan/diperbarui: ${addedCasesCount}`;
-        if(skippedCasesCount) msg+=` (${skippedCasesCount} sudah ada, dilewati agar tidak duplikat)`;
-        if(replacedProtos.length) msg+=` [diperbarui khusus: ${replacedProtos.join(", ")}]`;
-        msg+=`\n• Total test case tersimpan: ${state.cases.length} (${allProtos.length} prototype: ${allProtos.join(", ")})\n`;
+      if(importedSus.length){
+        const res=mergeItemsByPrototype({
+          existingList:state.susQuestions,
+          importedList:importedSus,
+          itemLabel:"pernyataan SUS",
+          keyFn:q=>`${(q.prototype||ALL_PROTO_LABEL).toLowerCase()}||${(q.text||"").trim().toLowerCase()}`
+        });
+        state.susQuestions=res.nextList;
+        state.lastSusProto=importedSus[importedSus.length-1].prototype;
+        saveSusQuestions();
+        msg+=`• Pernyataan SUS: ${res.addedCount} ditambahkan/diperbarui`;
+        if(res.skippedCount) msg+=` (${res.skippedCount} duplikat dilewati)`;
+        msg+=` (total: ${state.susQuestions.length})\n`;
       }
-      if(importedQuestions.length){
-        msg+=`• Pertanyaan wawancara baru ditambahkan: ${addedQuestionsCount} (total: ${state.questions.length})\n`;
-      }
+
       alert(msg);
     }catch(err){
       console.error(err);
@@ -1654,7 +1977,7 @@ function viewAdminCases(){
   fileIn.onchange=()=>{ if(fileIn.files[0]){ handleImportTestCases(fileIn.files[0]); fileIn.value=""; } };
   const impBtn=el("button","btn-outline","⬆ Import Test Case (Excel)");
   impBtn.onclick=()=>fileIn.click();
-  const dlBtn=el("button","btn-outline","⬇ Download Test Case (Excel)");
+  const dlBtn=el("button","btn-outline","⬇ Download Semua Paket (Excel)");
   dlBtn.onclick=exportTestCases;
   topBar.append(fileIn,impBtn,dlBtn);
   w.appendChild(topBar);
@@ -1693,13 +2016,21 @@ function viewAdminCases(){
   const groups={};
   state.cases.forEach((c,idx)=>{(groups[c.prototype||"Tanpa Prototype"]=groups[c.prototype||"Tanpa Prototype"]||[]).push({c,idx});});
   const protoEntries=Object.entries(groups);
+  if(state.caseProtoFilter!=="__all__" && !groups[state.caseProtoFilter]) state.caseProtoFilter="__all__";
+
   if(protoEntries.length){
-    const summaryBar=el("div","card p-3.5 mb-4 flex items-center justify-between gap-2 flex-wrap text-xs");
-    summaryBar.innerHTML=`<div class="font-semibold">📚 Prototype Tersimpan (${protoEntries.length} versi · total ${state.cases.length} test case):</div>`+
-      `<div class="flex gap-2 flex-wrap">`+protoEntries.map(([p,arr])=>`<span class="badge">${esc(p)}: ${arr.length} TC</span>`).join("")+`</div>`;
-    w.appendChild(summaryBar);
+    w.appendChild(renderProtoSummaryFilterBar({
+      title:"Prototype Tersimpan",
+      entries:protoEntries,
+      totalCount:state.cases.length,
+      unitLabel:"test case",
+      activeFilter:state.caseProtoFilter,
+      onFilterChange:(val)=>{ state.caseProtoFilter=val; render(); }
+    }));
   }
-  protoEntries.forEach(([proto,items])=>{
+
+  const shownEntries=state.caseProtoFilter==="__all__" ? protoEntries : protoEntries.filter(([p])=>p===state.caseProtoFilter);
+  shownEntries.forEach(([proto,items])=>{
     const pHead=el("div","flex items-center justify-between gap-2 flex-wrap mt-5 mb-2");
     pHead.appendChild(el("div","font-bold text-base",`${esc(proto)} <span class="badge ml-1">${items.length} Test Case</span>`));
     const delProtoBtn=el("button","btn-outline text-xs","🗑 Hapus Semua TC Versi Ini");
@@ -1729,38 +2060,604 @@ function viewAdminCases(){
   return w;
 }
 
+/* ==================== TAB KELOLA PERTANYAAN WAWANCARA ==================== */
+function buildQuestionForm({titleText,initialQ,submitLabel,onSave,onCancel}){
+  const form=el("div","card p-6 mb-5");
+  form.appendChild(el("div","text-lg font-bold mb-1.5",titleText));
+  const hint=el("div","text-xs mb-4","Pilih prototype khusus agar pertanyaan hanya muncul pada versi tersebut, atau pilih \""+ALL_PROTO_LABEL+"\" agar muncul di semua versi.");
+  hint.style.color="var(--muted)";
+  form.appendChild(hint);
+
+  const protoPicker=createPrototypePicker({
+    includeAll:true,
+    initialValue:initialQ?.prototype||"",
+    fallbackLast:state.lastQuestionProto || ALL_PROTO_LABEL,
+    placeholder:"Nama prototype baru (contoh: D'Cika PRO)"
+  });
+  form.appendChild(fieldGroup("Prototype / Versi",protoPicker.wrap));
+
+  const wid=document.createElement("input");
+  wid.placeholder="Opsional (contoh: WC-01). Kosongkan agar otomatis berurutan.";
+  wid.value=initialQ?.wawancaraId||"";
+  form.appendChild(fieldGroup("Wawancara ID (Opsional)",wid));
+
+  const cat=document.createElement("input");
+  cat.placeholder="Contoh: Pertanyaan Umum / Evaluasi Fitur Admin";
+  cat.value=initialQ?.category||"";
+  form.appendChild(fieldGroup("Kategori Pertanyaan",cat));
+
+  const q=document.createElement("textarea");
+  q.rows=2;
+  q.placeholder="Tulis pertanyaan wawancara di sini";
+  q.value=initialQ?.text||"";
+  form.appendChild(fieldGroup("Teks Pertanyaan *",q));
+
+  const btnRow=el("div","flex gap-3 flex-wrap mt-2");
+  const saveBtn=el("button","btn",submitLabel);
+  saveBtn.onclick=()=>{
+    const protoVal=protoPicker.getValue() || ALL_PROTO_LABEL;
+    if(!q.value.trim()) return alert("Isi teks pertanyaan dulu ya.");
+    onSave({
+      prototype:protoVal,
+      wawancaraId:wid.value.trim(),
+      category:cat.value.trim(),
+      text:q.value.trim()
+    });
+  };
+  btnRow.appendChild(saveBtn);
+  if(onCancel){
+    const cancelBtn=el("button","btn-outline","Batal Edit");
+    cancelBtn.onclick=onCancel;
+    btnRow.appendChild(cancelBtn);
+  }
+  form.appendChild(btnRow);
+  return form;
+}
+
+function finalizeImportQuestions(importedList){
+  const res=mergeItemsByPrototype({
+    existingList:state.questions,
+    importedList,
+    itemLabel:"pertanyaan wawancara",
+    keyFn:q=>`${(q.prototype||ALL_PROTO_LABEL).toLowerCase()}||${(q.text||"").trim().toLowerCase()}`
+  });
+  state.questions=res.nextList;
+  state.lastQuestionProto=importedList[importedList.length-1].prototype;
+  saveQuestions();
+  const allProtos=[...new Set(state.questions.map(q=>q.prototype||ALL_PROTO_LABEL))];
+  let msg=`✅ Import pertanyaan wawancara selesai!\n\n`;
+  msg+=`• Ditambahkan/diperbarui: ${res.addedCount}`;
+  if(res.skippedCount) msg+=` (${res.skippedCount} duplikat pada prototype yg sama dilewati)`;
+  if(res.replacedProtos.length) msg+=` [diperbarui khusus: ${res.replacedProtos.join(", ")}]`;
+  msg+=`\n• Total pertanyaan tersimpan: ${state.questions.length} (${allProtos.length} versi: ${allProtos.join(", ")})`;
+  alert(msg);
+}
+
+function handleImportQuestions(file){
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=(e)=>{
+    try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"});
+      const qSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("wawancara") || n.toLowerCase().includes("interview")) || wb.SheetNames[0];
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[qSheetName],{defval:""});
+      if(!rows.length) return alert("Sheet pertanyaan wawancara pada file Excel kosong.");
+
+      let hasAnyProtoCol=false;
+      let lastProto="";
+      const parsed=[];
+      rows.forEach(row=>{
+        const norm={};
+        Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
+        const protoRaw=norm["prototype"]||norm["versi"]||norm["version"]||"";
+        if(protoRaw){ hasAnyProtoCol=true; lastProto=protoRaw; }
+        const qText=norm["pertanyaan"]||norm["question"]||"";
+        const qCat=norm["kategori"]||norm["category"]||"";
+        const qId=norm["wawancara id"]||norm["id"]||norm["wc id"]||"";
+        if(qText){
+          parsed.push({
+            id:newId("q"),
+            wawancaraId:qId,
+            prototype:lastProto||"",
+            category:qCat,
+            text:qText
+          });
+        }
+      });
+
+      if(!parsed.length){
+        return alert("Tidak ditemukan kolom Pertanyaan yang valid pada file Excel.");
+      }
+
+      if(!hasAnyProtoCol){
+        openImportTargetModal({
+          title:"Pilih Prototype Tujuan Import Wawancara",
+          description:`Ditemukan ${parsed.length} pertanyaan wawancara, tetapi file Excel belum mencantumkan kolom "Prototype". Pilih versi prototype tujuan:`,
+          defaultProto:state.lastQuestionProto || ALL_PROTO_LABEL,
+          onConfirm:(chosenProto)=>{
+            const assigned=parsed.map(q=>({...q,prototype:chosenProto}));
+            finalizeImportQuestions(assigned);
+          }
+        });
+      } else {
+        const assigned=parsed.map(q=>({...q,prototype:q.prototype||ALL_PROTO_LABEL}));
+        finalizeImportQuestions(assigned);
+      }
+    }catch(err){
+      console.error(err);
+      alert("Gagal membaca file Excel wawancara. Pastikan format .xlsx/.xls/.csv valid.");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function exportQuestionsExcel(){
+  if(!state.questions.length) return alert("Belum ada pertanyaan wawancara untuk diexport.");
+  const rows=state.questions.map(q=>({
+    "Prototype":q.prototype||ALL_PROTO_LABEL,
+    "Wawancara ID":questionCode(q),
+    "Kategori":q.category||"",
+    "Pertanyaan":q.text
+  }));
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Wawancara");
+  const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  try{
+    if(downloads){ await downloads.save({filename:"pertanyaan_wawancara_dcika.xlsx",data:blob}); }
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="pertanyaan_wawancara_dcika.xlsx"; a.click(); }
+  }catch(e){ alert("Export gagal atau dibatalkan."); }
+}
+
+async function downloadQuestionsTemplate(){
+  const protos=allPrototypeNames(false);
+  const p1=protos[0]||"D'Cika PRO";
+  const p2=protos[1]||"D'Cika PRO (Admin)";
+  const sample=[
+    {"Prototype":p1,"Wawancara ID":"WC-01","Kategori":"Kesan Pertama","Pertanyaan":"Bagaimana kesan pertamamu saat mencoba prototype ini?"},
+    {"Prototype":p1,"Wawancara ID":"WC-02","Kategori":"Saran Perbaikan","Pertanyaan":"Bagian mana yang menurutmu masih perlu diperbaiki?"},
+    {"Prototype":p2,"Wawancara ID":"WC-03","Kategori":"Evaluasi Dashboard Admin","Pertanyaan":"Apakah navigasi dan filter data pada halaman admin mudah dipahami?"},
+    {"Prototype":ALL_PROTO_LABEL,"Wawancara ID":"WC-04","Kategori":"Pertanyaan Umum","Pertanyaan":"Apakah masih ada saran tambahan secara keseluruhan?"}
+  ];
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sample),"Wawancara");
+  const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  try{
+    if(downloads){ await downloads.save({filename:"template_wawancara_dcika.xlsx",data:blob}); }
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="template_wawancara_dcika.xlsx"; a.click(); }
+  }catch(e){ alert("Gagal mengunduh template wawancara."); }
+}
+
 function viewAdminQuestions(){
   const w=el("div");
   w.appendChild(adminTabs("questions"));
-  const form=el("div","card p-6 mb-5");
-  form.appendChild(el("div","text-lg font-bold mb-3","Tambah Pertanyaan Wawancara"));
-  const cat=document.createElement("input");
-  cat.placeholder="Contoh: Pertanyaan Umum / Evaluasi Fitur Admin";
-  form.appendChild(fieldGroup("Kategori Pertanyaan",cat));
 
-  const q=document.createElement("input");
-  q.placeholder="Tulis pertanyaan wawancara di sini";
-  form.appendChild(fieldGroup("Teks Pertanyaan *",q));
+  const topBar=el("div","flex justify-end gap-2.5 flex-wrap mb-4");
+  const fileIn=document.createElement("input");
+  fileIn.type="file";
+  fileIn.accept=".xlsx,.xls,.csv";
+  fileIn.style.display="none";
+  fileIn.onchange=()=>{ if(fileIn.files[0]){ handleImportQuestions(fileIn.files[0]); fileIn.value=""; } };
+  const impBtn=el("button","btn-outline","⬆ Import Pertanyaan (Excel)");
+  impBtn.onclick=()=>fileIn.click();
+  const tplBtn=el("button","btn-outline","⬇ Template Wawancara");
+  tplBtn.onclick=downloadQuestionsTemplate;
+  const dlBtn=el("button","btn-outline","⬇ Download Pertanyaan (Excel)");
+  dlBtn.onclick=exportQuestionsExcel;
+  topBar.append(fileIn,impBtn,tplBtn,dlBtn);
+  w.appendChild(topBar);
 
-  const add=el("button","btn mt-1","+ Tambah Pertanyaan");
-  add.onclick=()=>{
-    if(!q.value.trim()) return alert("Isi pertanyaan dulu ya.");
-    state.questions=[...state.questions,{id:newId("q"),category:cat.value.trim(),text:q.value.trim()}];
-    saveQuestions();
-  };
-  form.appendChild(add);
-  w.appendChild(form);
-  let lastCat=null;
+  if(state.editingQuestionId){
+    const target=state.questions.find(q=>q.id===state.editingQuestionId);
+    if(target){
+      w.appendChild(buildQuestionForm({
+        titleText:`✏️ Edit Pertanyaan Wawancara — ${questionCode(target)}`,
+        initialQ:target,
+        submitLabel:"Simpan Perubahan",
+        onSave:(updated)=>{
+          state.questions=state.questions.map(q=>q.id===target.id?{...q,...updated}:q);
+          state.lastQuestionProto=updated.prototype;
+          state.editingQuestionId=null;
+          saveQuestions();
+        },
+        onCancel:()=>{ state.editingQuestionId=null; render(); }
+      }));
+    } else {
+      state.editingQuestionId=null;
+    }
+  } else {
+    w.appendChild(buildQuestionForm({
+      titleText:"Tambah Pertanyaan Wawancara",
+      initialQ:null,
+      submitLabel:"+ Tambah Pertanyaan",
+      onSave:(created)=>{
+        state.questions=[...state.questions,{id:newId("q"),...created}];
+        state.lastQuestionProto=created.prototype;
+        saveQuestions();
+      }
+    }));
+  }
+
+  const groups={};
   state.questions.forEach((qq,idx)=>{
-    if(qq.category && qq.category!==lastCat){ w.appendChild(el("div","font-bold text-base mt-4 mb-2",esc(qq.category))); lastCat=qq.category; }
-    const row=el("div","card p-4 flex items-center justify-between gap-3 mb-2.5");
-    row.appendChild(el("div","",`<span class="badge mr-1.5">${questionCode(qq)}</span> ${esc(qq.text)}`));
-    const del=el("button","btn-danger text-white rounded-lg px-3 py-1.5 text-sm","Hapus");
-    del.onclick=()=>{if(confirm("Hapus pertanyaan ini?")){state.questions=state.questions.filter((_,i2)=>i2!==idx); saveQuestions();}};
-    row.appendChild(del);
-    w.appendChild(row);
+    const p=(qq.prototype||ALL_PROTO_LABEL).trim();
+    (groups[p]=groups[p]||[]).push({qq,idx});
   });
-  if(!state.questions.length) w.appendChild(el("div","text-sm","Belum ada pertanyaan wawancara."));
+  const protoEntries=Object.entries(groups);
+  if(state.questionProtoFilter!=="__all__" && !groups[state.questionProtoFilter]) state.questionProtoFilter="__all__";
+
+  if(protoEntries.length){
+    w.appendChild(renderProtoSummaryFilterBar({
+      title:"Pertanyaan Wawancara Tersimpan",
+      entries:protoEntries,
+      totalCount:state.questions.length,
+      unitLabel:"pertanyaan",
+      activeFilter:state.questionProtoFilter,
+      onFilterChange:(val)=>{ state.questionProtoFilter=val; render(); }
+    }));
+  }
+
+  const shownEntries=state.questionProtoFilter==="__all__" ? protoEntries : protoEntries.filter(([p])=>p===state.questionProtoFilter);
+  shownEntries.forEach(([proto,items])=>{
+    const pHead=el("div","flex items-center justify-between gap-2 flex-wrap mt-5 mb-2");
+    pHead.appendChild(el("div","font-bold text-base",`${esc(proto)} <span class="badge ml-1">${items.length} Pertanyaan</span>`));
+    const delProtoBtn=el("button","btn-outline text-xs","🗑 Hapus Semua Pertanyaan Versi Ini");
+    delProtoBtn.onclick=()=>{
+      if(confirm(`Hapus semua ${items.length} pertanyaan wawancara milik "${proto}"? (Prototype lain tetap aman)`)){
+        if(state.editingQuestionId && items.some(x=>x.qq.id===state.editingQuestionId)) state.editingQuestionId=null;
+        state.questions=state.questions.filter(q=>(q.prototype||ALL_PROTO_LABEL).trim()!==proto);
+        saveQuestions();
+      }
+    };
+    pHead.appendChild(delProtoBtn);
+    w.appendChild(pHead);
+
+    let lastCat=null;
+    items.forEach(({qq,idx})=>{
+      if(qq.category && qq.category!==lastCat){
+        w.appendChild(el("div","font-semibold text-sm mt-3 mb-1.5",`📂 ${esc(qq.category)}`));
+        lastCat=qq.category;
+      }
+      const row=el("div","card p-4 flex items-center justify-between gap-3 mb-2.5 flex-wrap");
+      row.appendChild(el("div","flex-1 min-w-[200px]",`<span class="badge mr-1.5">${esc(questionCode(qq))}</span> ${esc(qq.text)}`));
+      const actRow=el("div","flex gap-2 items-center");
+      const editBtn=el("button","btn-outline","✏️ Edit");
+      editBtn.onclick=()=>{ state.editingQuestionId=qq.id; render(); window.scrollTo({top:0,behavior:"smooth"}); };
+      const del=el("button","btn-danger text-white rounded-lg px-3 py-1.5 text-sm","Hapus");
+      del.onclick=()=>{
+        if(confirm("Hapus pertanyaan wawancara ini?")){
+          if(state.editingQuestionId===qq.id) state.editingQuestionId=null;
+          state.questions=state.questions.filter((_,i2)=>i2!==idx);
+          saveQuestions();
+        }
+      };
+      actRow.append(editBtn,del);
+      row.appendChild(actRow);
+      w.appendChild(row);
+    });
+  });
+  if(!state.questions.length) w.appendChild(el("div","card p-5 text-sm","Belum ada pertanyaan wawancara."));
+  return w;
+}
+
+/* ==================== TAB KELOLA PERTANYAAN SUS ==================== */
+function buildSusForm({titleText,initialS,submitLabel,onSave,onCancel}){
+  const form=el("div","card p-6 mb-5");
+  form.appendChild(el("div","text-lg font-bold mb-1.5",titleText));
+  const hint=el("div","text-xs mb-4","Kelola pernyataan kuesioner SUS (skala Likert 1–5). Standar Brooke terdiri dari 10 pernyataan (5 Positif bernomor ganjil & 5 Negatif bernomor genap). Jika jumlah pernyataan ≠ 10, sistem otomatis menormalisasi skor ke rentang 0–100.");
+  hint.style.color="var(--muted)";
+  form.appendChild(hint);
+
+  const protoPicker=createPrototypePicker({
+    includeAll:true,
+    initialValue:initialS?.prototype||"",
+    fallbackLast:state.lastSusProto || ALL_PROTO_LABEL,
+    placeholder:"Nama prototype baru (contoh: D'Cika PRO)"
+  });
+  form.appendChild(fieldGroup("Prototype / Versi",protoPicker.wrap));
+
+  const sid=document.createElement("input");
+  sid.placeholder="Opsional (contoh: SUS-01). Kosongkan agar otomatis berurutan.";
+  sid.value=initialS?.susId||"";
+  form.appendChild(fieldGroup("SUS ID (Opsional)",sid));
+
+  const st=document.createElement("textarea");
+  st.rows=2;
+  st.placeholder="Contoh: Saya pikir saya akan sering menggunakan prototype/sistem ini.";
+  st.value=initialS?.text||"";
+  form.appendChild(fieldGroup("Teks Pernyataan SUS *",st));
+
+  const dirSel=document.createElement("select");
+  dirSel.innerHTML=`
+    <option value="positive">➕ Positif (skor = nilai - 1 · umumnya nomor ganjil)</option>
+    <option value="negative">➖ Negatif / Reverse (skor = 5 - nilai · umumnya nomor genap)</option>`;
+  dirSel.value = initialS?.reverse ? "negative" : "positive";
+  form.appendChild(fieldGroup("Arah Perhitungan Skor",dirSel));
+
+  const btnRow=el("div","flex gap-3 flex-wrap mt-2 items-center");
+  const saveBtn=el("button","btn",submitLabel);
+  saveBtn.onclick=()=>{
+    const protoVal=protoPicker.getValue() || ALL_PROTO_LABEL;
+    if(!st.value.trim()) return alert("Isi teks pernyataan SUS dulu ya.");
+    onSave({
+      prototype:protoVal,
+      susId:sid.value.trim(),
+      text:st.value.trim(),
+      reverse:dirSel.value==="negative"
+    });
+  };
+  btnRow.appendChild(saveBtn);
+
+  if(!initialS){
+    const seedBtn=el("button","btn-outline","⚡ Isi 10 SUS Standar ke Prototype Ini");
+    seedBtn.type="button";
+    seedBtn.onclick=()=>{
+      const protoVal=protoPicker.getValue() || ALL_PROTO_LABEL;
+      const existingSame=state.susQuestions.filter(x=>(x.prototype||ALL_PROTO_LABEL).trim()===protoVal);
+      if(existingSame.length){
+        const replace=confirm(`Prototype "${protoVal}" sudah memiliki ${existingSame.length} pernyataan SUS.\n\n• OK: ganti dengan 10 pernyataan SUS standar Brooke.\n• Cancel: batalkan.`);
+        if(!replace) return;
+        state.susQuestions=state.susQuestions.filter(x=>(x.prototype||ALL_PROTO_LABEL).trim()!==protoVal);
+      }
+      state.susQuestions=[...state.susQuestions, ...buildDefaultSusQuestions(protoVal)];
+      state.lastSusProto=protoVal;
+      saveSusQuestions();
+    };
+    btnRow.appendChild(seedBtn);
+  }
+
+  if(onCancel){
+    const cancelBtn=el("button","btn-outline","Batal Edit");
+    cancelBtn.onclick=onCancel;
+    btnRow.appendChild(cancelBtn);
+  }
+  form.appendChild(btnRow);
+  return form;
+}
+
+function finalizeImportSusQuestions(importedList){
+  const res=mergeItemsByPrototype({
+    existingList:state.susQuestions,
+    importedList,
+    itemLabel:"pernyataan SUS",
+    keyFn:q=>`${(q.prototype||ALL_PROTO_LABEL).toLowerCase()}||${(q.text||"").trim().toLowerCase()}`
+  });
+  state.susQuestions=res.nextList;
+  state.lastSusProto=importedList[importedList.length-1].prototype;
+  saveSusQuestions();
+  const allProtos=[...new Set(state.susQuestions.map(q=>q.prototype||ALL_PROTO_LABEL))];
+  let msg=`✅ Import pernyataan SUS selesai!\n\n`;
+  msg+=`• Ditambahkan/diperbarui: ${res.addedCount}`;
+  if(res.skippedCount) msg+=` (${res.skippedCount} duplikat pada prototype yg sama dilewati)`;
+  if(res.replacedProtos.length) msg+=` [diperbarui khusus: ${res.replacedProtos.join(", ")}]`;
+  msg+=`\n• Total pernyataan tersimpan: ${state.susQuestions.length} (${allProtos.length} versi: ${allProtos.join(", ")})`;
+  alert(msg);
+}
+
+function handleImportSusQuestions(file){
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=(e)=>{
+    try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array"});
+      const sSheetName=wb.SheetNames.find(n=>n.toLowerCase().includes("sus")) || wb.SheetNames[0];
+      const rows=XLSX.utils.sheet_to_json(wb.Sheets[sSheetName],{defval:""});
+      if(!rows.length) return alert("Sheet pertanyaan SUS pada file Excel kosong.");
+
+      let hasAnyProtoCol=false;
+      let lastProto="";
+      const protoIndexCounter={};
+      const parsed=[];
+      rows.forEach(row=>{
+        const norm={};
+        Object.keys(row).forEach(k=>{ norm[k.trim().toLowerCase()]=String(row[k]??"").trim(); });
+        const protoRaw=norm["prototype"]||norm["versi"]||norm["version"]||"";
+        if(protoRaw){ hasAnyProtoCol=true; lastProto=protoRaw; }
+        const pKey=lastProto||"__pending__";
+        const sText=norm["pernyataan"]||norm["pertanyaan"]||norm["statement"]||norm["question"]||"";
+        const sId=norm["sus id"]||norm["id"]||"";
+        const sDir=norm["arah skor"]||norm["arah"]||norm["tipe"]||norm["reverse"]||norm["jenis"]||"";
+        if(sText){
+          const idxInProto=protoIndexCounter[pKey]||0;
+          protoIndexCounter[pKey]=idxInProto+1;
+          parsed.push({
+            id:newId("sq")+idxInProto,
+            susId:sId,
+            prototype:lastProto||"",
+            text:sText,
+            reverse:parseSusReverse(sDir,idxInProto)
+          });
+        }
+      });
+
+      if(!parsed.length){
+        return alert("Tidak ditemukan kolom Pernyataan / Pertanyaan yang valid pada file Excel.");
+      }
+
+      if(!hasAnyProtoCol){
+        openImportTargetModal({
+          title:"Pilih Prototype Tujuan Import SUS",
+          description:`Ditemukan ${parsed.length} pernyataan SUS, tetapi file Excel belum mencantumkan kolom "Prototype". Pilih versi prototype tujuan:`,
+          defaultProto:state.lastSusProto || ALL_PROTO_LABEL,
+          onConfirm:(chosenProto)=>{
+            const assigned=parsed.map(q=>({...q,prototype:chosenProto}));
+            finalizeImportSusQuestions(assigned);
+          }
+        });
+      } else {
+        const assigned=parsed.map(q=>({...q,prototype:q.prototype||ALL_PROTO_LABEL}));
+        finalizeImportSusQuestions(assigned);
+      }
+    }catch(err){
+      console.error(err);
+      alert("Gagal membaca file Excel SUS. Pastikan format .xlsx/.xls/.csv valid.");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function exportSusQuestionsExcel(){
+  if(!state.susQuestions.length) return alert("Belum ada pertanyaan SUS untuk diexport.");
+  const rows=state.susQuestions.map(q=>({
+    "Prototype":q.prototype||ALL_PROTO_LABEL,
+    "SUS ID":susCode(q),
+    "Pernyataan":q.text,
+    "Arah Skor":q.reverse?"Negatif":"Positif"
+  }));
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"SUS");
+  const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  try{
+    if(downloads){ await downloads.save({filename:"pertanyaan_sus_dcika.xlsx",data:blob}); }
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="pertanyaan_sus_dcika.xlsx"; a.click(); }
+  }catch(e){ alert("Export SUS gagal atau dibatalkan."); }
+}
+
+async function downloadSusTemplate(){
+  const targetProtos=allPrototypeNames(false);
+  const protoList=targetProtos.length ? targetProtos : [ALL_PROTO_LABEL];
+  const rows=[];
+  protoList.forEach(proto=>{
+    DEFAULT_SUS_ITEMS.forEach((it,i)=>{
+      rows.push({
+        "Prototype":proto,
+        "SUS ID":"SUS-"+String(i+1).padStart(2,"0"),
+        "Pernyataan":it.text,
+        "Arah Skor":it.reverse?"Negatif":"Positif"
+      });
+    });
+  });
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"SUS");
+  const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  try{
+    if(downloads){ await downloads.save({filename:"template_sus_dcika.xlsx",data:blob}); }
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="template_sus_dcika.xlsx"; a.click(); }
+  }catch(e){ alert("Gagal mengunduh template SUS."); }
+}
+
+function viewAdminSus(){
+  const w=el("div");
+  w.appendChild(adminTabs("sus"));
+
+  const topBar=el("div","flex justify-end gap-2.5 flex-wrap mb-4");
+  const fileIn=document.createElement("input");
+  fileIn.type="file";
+  fileIn.accept=".xlsx,.xls,.csv";
+  fileIn.style.display="none";
+  fileIn.onchange=()=>{ if(fileIn.files[0]){ handleImportSusQuestions(fileIn.files[0]); fileIn.value=""; } };
+  const impBtn=el("button","btn-outline","⬆ Import SUS (Excel)");
+  impBtn.onclick=()=>fileIn.click();
+  const tplBtn=el("button","btn-outline","⬇ Template SUS");
+  tplBtn.onclick=downloadSusTemplate;
+  const dlBtn=el("button","btn-outline","⬇ Download SUS (Excel)");
+  dlBtn.onclick=exportSusQuestionsExcel;
+  topBar.append(fileIn,impBtn,tplBtn,dlBtn);
+  w.appendChild(topBar);
+
+  if(state.editingSusId){
+    const target=state.susQuestions.find(q=>q.id===state.editingSusId);
+    if(target){
+      w.appendChild(buildSusForm({
+        titleText:`✏️ Edit Pernyataan SUS — ${susCode(target)}`,
+        initialS:target,
+        submitLabel:"Simpan Perubahan",
+        onSave:(updated)=>{
+          state.susQuestions=state.susQuestions.map(q=>q.id===target.id?{...q,...updated}:q);
+          state.lastSusProto=updated.prototype;
+          state.editingSusId=null;
+          saveSusQuestions();
+        },
+        onCancel:()=>{ state.editingSusId=null; render(); }
+      }));
+    } else {
+      state.editingSusId=null;
+    }
+  } else {
+    w.appendChild(buildSusForm({
+      titleText:"Tambah Pernyataan SUS",
+      initialS:null,
+      submitLabel:"+ Tambah Pernyataan SUS",
+      onSave:(created)=>{
+        state.susQuestions=[...state.susQuestions,{id:newId("sq"),...created}];
+        state.lastSusProto=created.prototype;
+        saveSusQuestions();
+      }
+    }));
+  }
+
+  const groups={};
+  state.susQuestions.forEach((sq,idx)=>{
+    const p=(sq.prototype||ALL_PROTO_LABEL).trim();
+    (groups[p]=groups[p]||[]).push({sq,idx});
+  });
+  const protoEntries=Object.entries(groups);
+  if(state.susProtoFilter!=="__all__" && !groups[state.susProtoFilter]) state.susProtoFilter="__all__";
+
+  if(protoEntries.length){
+    w.appendChild(renderProtoSummaryFilterBar({
+      title:"Pernyataan SUS Tersimpan",
+      entries:protoEntries,
+      totalCount:state.susQuestions.length,
+      unitLabel:"pernyataan",
+      activeFilter:state.susProtoFilter,
+      onFilterChange:(val)=>{ state.susProtoFilter=val; render(); }
+    }));
+  }
+
+  const shownEntries=state.susProtoFilter==="__all__" ? protoEntries : protoEntries.filter(([p])=>p===state.susProtoFilter);
+  shownEntries.forEach(([proto,items])=>{
+    const posCount=items.filter(x=>!x.sq.reverse).length;
+    const negCount=items.filter(x=>x.sq.reverse).length;
+    const factor=(100/(4*items.length)).toFixed(2).replace(/\.00$/,"");
+    const pHead=el("div","flex items-center justify-between gap-2 flex-wrap mt-5 mb-2");
+    pHead.appendChild(el("div","font-bold text-base flex items-center gap-2 flex-wrap",`
+      <span>${esc(proto)}</span>
+      <span class="badge">${items.length} Pernyataan</span>
+      <span class="badge badge-ok">➕ Positif: ${posCount}</span>
+      <span class="badge badge-warn">➖ Negatif: ${negCount}</span>
+      <span class="badge badge-muted">Faktor ×${factor}</span>
+    `));
+    const delProtoBtn=el("button","btn-outline text-xs","🗑 Hapus Semua SUS Versi Ini");
+    delProtoBtn.onclick=()=>{
+      if(confirm(`Hapus semua ${items.length} pernyataan SUS milik "${proto}"? (Versi lain tetap aman)`)){
+        if(state.editingSusId && items.some(x=>x.sq.id===state.editingSusId)) state.editingSusId=null;
+        state.susQuestions=state.susQuestions.filter(q=>(q.prototype||ALL_PROTO_LABEL).trim()!==proto);
+        saveSusQuestions();
+      }
+    };
+    pHead.appendChild(delProtoBtn);
+    w.appendChild(pHead);
+
+    items.forEach(({sq,idx})=>{
+      const row=el("div","card p-4 flex items-center justify-between gap-3 mb-2.5 flex-wrap");
+      const dirBadge=sq.reverse
+        ? `<span class="badge badge-warn">➖ Negatif (5−v)</span>`
+        : `<span class="badge badge-ok">➕ Positif (v−1)</span>`;
+      row.appendChild(el("div","flex-1 min-w-[220px]",`<div class="mb-1 flex items-center gap-1.5 flex-wrap"><span class="badge">${esc(susCode(sq))}</span>${dirBadge}</div><div>${esc(sq.text)}</div>`));
+      const actRow=el("div","flex gap-2 items-center");
+      const editBtn=el("button","btn-outline","✏️ Edit");
+      editBtn.onclick=()=>{ state.editingSusId=sq.id; render(); window.scrollTo({top:0,behavior:"smooth"}); };
+      const del=el("button","btn-danger text-white rounded-lg px-3 py-1.5 text-sm","Hapus");
+      del.onclick=()=>{
+        if(confirm("Hapus pernyataan SUS ini?")){
+          if(state.editingSusId===sq.id) state.editingSusId=null;
+          state.susQuestions=state.susQuestions.filter((_,i2)=>i2!==idx);
+          saveSusQuestions();
+        }
+      };
+      actRow.append(editBtn,del);
+      row.appendChild(actRow);
+      w.appendChild(row);
+    });
+  });
+
+  if(!state.susQuestions.length){
+    w.appendChild(el("div","card p-5 text-sm","Belum ada pernyataan SUS tersimpan. Klik \"⚡ Isi 10 SUS Standar\" di atas atau Import dari Excel."));
+  }
   return w;
 }
 
@@ -2181,16 +3078,14 @@ function viewAdminResults(){
   }
   w.appendChild(t1Panel);
 
-  const participants=[...new Set([...state.results.map(r=>r.participant),...state.interview.map(r=>r.participant)].filter(Boolean))];
-  const prototypes=[...new Set(state.results.map(r=>r.prototype).filter(Boolean))];
+  const participants=[...new Set([...state.results.map(r=>r.participant),...state.interview.map(r=>r.participant),...state.susAnswers.map(r=>r.participant)].filter(Boolean))];
+  const prototypes=[...new Set([...state.results.map(r=>r.prototype),...state.susAnswers.map(r=>r.prototype)].filter(Boolean))];
   if(!state.resultFilter || (state.resultFilter!=="__all__" && !participants.includes(state.resultFilter))) state.resultFilter="__all__";
 
-  /* Laporan Before vs After Otomatis jika terdapat >= 2 versi/prototype */
   if(prototypes.length>1){
     w.appendChild(renderBeforeAfterSection(prototypes));
   }
 
-  /* Ringkasan per Prototype (mengecualikan Blocked & N/A secara otomatis) */
   if(prototypes.length>=1){
     const cmp=el("div","card p-5 mb-5");
     cmp.appendChild(el("div","font-bold text-base mb-3","📊 Ringkasan per Prototype / Versi (Blocked & N/A otomatis dikecualikan)"));
@@ -2240,7 +3135,7 @@ function viewAdminResults(){
   if(participants.length){
     const clearAllBtn=el("button","btn-danger text-white rounded-lg px-3.5 py-2.5 text-xs font-semibold","🗑 Bersihkan Semua Data Dummy");
     clearAllBtn.onclick=()=>{
-      if(confirm(`Hapus SEMUA data hasil testing & wawancara (${participants.length} partisipan) dan reset kunci kode akses? Tidak bisa dibatalkan.`)){
+      if(confirm(`Hapus SEMUA data hasil testing, wawancara & SUS (${participants.length} partisipan) dan reset kunci kode akses? Tidak bisa dibatalkan.`)){
         deleteAllParticipantData();
       }
     };
@@ -2261,7 +3156,7 @@ function viewAdminResults(){
     const headRow=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
     headRow.appendChild(el("div","font-bold text-base",`👤 ${esc(p)} <span class="badge">${esc(base.mode||"-")}</span>`+(base.accessCode?` <span class="badge">Kode: ${esc(base.accessCode)}</span>`:"")+(base.pic?` <span class="badge">PIC: ${esc(base.pic)}</span>`:"")));
     const delBtn=el("button","btn-danger text-white rounded-lg px-3 py-1.5 text-xs","🗑 Hapus Data User Ini");
-    delBtn.onclick=()=>{ if(confirm(`Hapus semua data testing & wawancara milik "${p}" dan buka kembali kode aksesnya? Tidak bisa dibatalkan.`)){ deleteParticipantData(p); } };
+    delBtn.onclick=()=>{ if(confirm(`Hapus semua data testing, wawancara & SUS milik "${p}" dan buka kembali kode aksesnya? Tidak bisa dibatalkan.`)){ deleteParticipantData(p); } };
     headRow.appendChild(delBtn);
     card.appendChild(headRow);
 
@@ -2325,8 +3220,9 @@ function viewAdminResults(){
     if(susRec.length){
       card.appendChild(el("div","font-semibold mt-4 mb-2 text-sm","📐 Skor SUS (System Usability Scale)"));
       susRec.forEach(r=>{
+        const itemCount=r.questionCount || (Array.isArray(r.answers)?r.answers.length:10);
         const sb=el("div","text-xs mb-2 p-3 rounded-lg"); sb.style.background="var(--bg)";
-        sb.innerHTML=`<b>${r.score.toFixed(1)} / 100</b> <span class="badge">Grade ${susGrade(r.score)}</span> <span class="badge ${r.score>=68?'badge-ok':'badge-warn'}">${r.score>=68?"✅ di atas rata-rata (68)":"⚠️ di bawah rata-rata (68)"}</span> <span style="color:var(--muted)">· Prototype: ${esc(r.prototype||"-")}</span>`;
+        sb.innerHTML=`<b>${r.score.toFixed(1)} / 100</b> <span class="badge">Grade ${susGrade(r.score)}</span> <span class="badge ${r.score>=68?'badge-ok':'badge-warn'}">${r.score>=68?"✅ di atas rata-rata (68)":"⚠️ di bawah rata-rata (68)"}</span> <span class="badge badge-muted">${itemCount} item</span> <span style="color:var(--muted)">· Prototype: ${esc(r.prototype||"-")}</span>`;
         card.appendChild(sb);
       });
     }
@@ -2346,7 +3242,8 @@ function viewAdminResults(){
           btnWrap.append(saveBtn,cancelBtn);
           qa.append(fieldGroup(`${esc(r.wawancaraId||"")} ${esc(r.question)}`,ta),btnWrap);
         } else {
-          qa.innerHTML=`<div class="font-bold mb-1">${esc(r.wawancaraId||"")} ${esc(r.question)}</div><div class="mb-2" style="color:var(--muted)">${esc(r.answer)}</div>`;
+          const pTag=r.prototype?`<span class="badge badge-muted ml-1">${esc(r.prototype)}</span>`:"";
+          qa.innerHTML=`<div class="font-bold mb-1">${esc(r.wawancaraId||"")} ${esc(r.question)} ${pTag}</div><div class="mb-2" style="color:var(--muted)">${esc(r.answer)}</div>`;
           const editBtn=el("button","btn-outline","✏️ Edit");
           editBtn.onclick=()=>{ state.editingInterviewId=r.id; render(); };
           qa.appendChild(editBtn);
@@ -2360,7 +3257,9 @@ function viewAdminResults(){
 }
 
 async function exportTestCases(){
-  if(!state.cases.length) return alert("Belum ada test case untuk diexport.");
+  if(!state.cases.length && !state.questions.length && !state.susQuestions.length){
+    return alert("Belum ada test case / pertanyaan untuk diexport.");
+  }
   const rows=[];
   state.cases.forEach(c=>{
     const code=caseCode(c);
@@ -2372,10 +3271,22 @@ async function exportTestCases(){
       });
     }
   });
-  const qRows=state.questions.map(q=>({"Wawancara ID":questionCode(q),Kategori:q.category||"",Pertanyaan:q.text}));
+  const qRows=state.questions.map(q=>({
+    "Prototype":q.prototype||ALL_PROTO_LABEL,
+    "Wawancara ID":questionCode(q),
+    "Kategori":q.category||"",
+    "Pertanyaan":q.text
+  }));
+  const sRows=state.susQuestions.map(q=>({
+    "Prototype":q.prototype||ALL_PROTO_LABEL,
+    "SUS ID":susCode(q),
+    "Pernyataan":q.text,
+    "Arah Skor":q.reverse?"Negatif":"Positif"
+  }));
   const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Test Case");
+  if(rows.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Test Case");
   if(qRows.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(qRows),"Wawancara");
+  if(sRows.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(sRows),"SUS");
   const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
   const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
   try{
@@ -2385,7 +3296,7 @@ async function exportTestCases(){
 }
 
 async function exportExcel(){
-  if(!state.results.length) return alert("Belum ada data hasil untuk diexport.");
+  if(!state.results.length && !state.susAnswers.length) return alert("Belum ada data hasil untuk diexport.");
   const rows=state.results.map(r=>{
     const tVal=effectiveTsr(r);
     return {
@@ -2441,17 +3352,34 @@ async function exportExcel(){
     };
   });
 
-  const interviewRows=state.interview.map(r=>({"Wawancara ID":r.wawancaraId||"",Partisipan:r.participant,PIC:r.pic||"",Mode:r.mode||"",Kategori:r.category||"",Pertanyaan:r.question,Jawaban:r.answer,Waktu:new Date(r.timestamp).toLocaleString()}));
+  const interviewRows=state.interview.map(r=>({
+    "Prototype":r.prototype||"",
+    "Wawancara ID":r.wawancaraId||"",
+    Partisipan:r.participant,
+    PIC:r.pic||"",
+    Mode:r.mode||"",
+    Kategori:r.category||"",
+    Pertanyaan:r.question,
+    Jawaban:r.answer,
+    Waktu:new Date(r.timestamp).toLocaleString()
+  }));
+
+  const maxSusQ=state.susAnswers.reduce((mx,r)=>Math.max(mx,Array.isArray(r.answers)?r.answers.length:0),10);
   const susRows=state.susAnswers.map(r=>{
     const row={Partisipan:r.participant,PIC:r.pic||"",Mode:r.mode||"",Prototype:r.prototype||""};
-    SUS_ITEMS.forEach((item,i)=>{ row[`Q${i+1}`]=r.answers[i]; });
-    row["Skor SUS"]=r.score; row["Grade"]=susGrade(r.score); row["Waktu"]=new Date(r.timestamp).toLocaleString();
+    for(let i=0;i<maxSusQ;i++){
+      row[`Q${i+1}`]=Array.isArray(r.answers) && r.answers[i]!=null ? r.answers[i] : "";
+    }
+    row["Jumlah Item"]=r.questionCount || (Array.isArray(r.answers)?r.answers.length:10);
+    row["Skor SUS"]=r.score;
+    row["Grade"]=susGrade(r.score);
+    row["Waktu"]=new Date(r.timestamp).toLocaleString();
     return row;
   });
 
   const wb=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Hasil Testing");
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(summary),"Ringkasan per Partisipan");
+  if(rows.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"Hasil Testing");
+  if(summary.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(summary),"Ringkasan per Partisipan");
   if(protoSummary.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(protoSummary),"Ringkasan per Prototype");
 
   if(prototypes.length>1){
