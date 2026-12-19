@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Usability Testing — D'Cika Prototype</title>
+<!-- v6: Safe Firestore sync (no destructive auto-refresh), rock-solid timer per TC, full Edit Result modal, Add/Complete Interview Answers modal -->
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <!-- Backend sync (opsional): isi FIREBASE_CONFIG di bawah, aktif otomatis saat dideploy di luar claude.ai (misal GitHub Pages) -->
@@ -247,6 +248,28 @@ th{font-weight:700;background:var(--bg)}
   max-height:90vh;
   overflow-y:auto;
 }
+.modal-card-lg{ max-width:660px; }
+.btn-sm{ padding:.32rem .68rem; font-size:.78rem; border-radius:8px; }
+.sync-btn{ cursor:pointer; }
+.sync-btn:hover{ filter:brightness(1.06); }
+.btn-danger-outline{
+  background:transparent;
+  border:1.5px solid #b3453c;
+  color:#b3453c;
+  border-radius:10px;
+  padding:.5rem .95rem;
+  cursor:pointer;
+  font-size:.85rem;
+  font-weight:500;
+  line-height:1.4;
+  transition:all .15s ease;
+}
+.btn-danger-outline:hover{ background:#b3453c; color:#fff; }
+@media (prefers-color-scheme:dark){
+  .btn-danger-outline{ color:#f29b94; border-color:#c95b52; }
+  .btn-danger-outline:hover{ background:#b3453c; border-color:#b3453c; color:#fff; }
+}
+.btn-sm.btn-danger-outline{ padding:.32rem .68rem; font-size:.78rem; border-radius:8px; }
 </style>
 </head>
 <body>
@@ -312,7 +335,45 @@ const KEY_SUS="dcika_utk_sus";
 
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
-const newId=(p)=>p+Date.now()+Math.random().toString(36).slice(2,7);
+let _idSeq=0;
+const newId=(p)=>`${p}${Date.now()}_${++_idSeq}_${Math.random().toString(36).slice(2,6)}`;
+
+function naturalCodeCompare(a,b){
+  return String(a??"").localeCompare(String(b??""), undefined, {numeric:true, sensitivity:"base"});
+}
+
+/* Parse durasi dalam detik (mis. "25") atau format mm:ss (mis. "00:25") / hh:mm:ss */
+function parseDurationInput(raw){
+  const s=String(raw??"").trim();
+  if(!s) return {ok:true, value:null};
+  if(/^\d+$/.test(s)) return {ok:true, value:Math.max(0, parseInt(s,10))};
+  const parts=s.split(":").map(x=>x.trim());
+  if(parts.length===2 && parts.every(x=>/^\d+$/.test(x))){
+    const m=parseInt(parts[0],10), sec=parseInt(parts[1],10);
+    if(sec>=60) return {ok:false, error:"Detik pada format mm:ss harus kurang dari 60 (mis. 01:05)."};
+    return {ok:true, value:m*60+sec};
+  }
+  if(parts.length===3 && parts.every(x=>/^\d+$/.test(x))){
+    const h=parseInt(parts[0],10), m=parseInt(parts[1],10), sec=parseInt(parts[2],10);
+    if(m>=60 || sec>=60) return {ok:false, error:"Menit dan detik pada format hh:mm:ss harus kurang dari 60."};
+    return {ok:true, value:h*3600+m*60+sec};
+  }
+  return {ok:false, error:"Format durasi tidak valid. Gunakan angka detik (mis. 25) atau mm:ss (mis. 00:25)."};
+}
+
+function interviewMatchesQuestion(ansRec, q){
+  const qText=String(q.text||"").trim().toLowerCase();
+  const aText=String(ansRec.question||"").trim().toLowerCase();
+  if(qText && aText && qText===aText) return true;
+  const qCode=String(questionCode(q)||"").trim().toLowerCase();
+  const aCode=String(ansRec.wawancaraId||"").trim().toLowerCase();
+  if(qCode && aCode && qCode===aCode) return true;
+  return false;
+}
+
+function protoMatches(a,b){
+  return String(a||"").trim().toLowerCase()===String(b||"").trim().toLowerCase();
+}
 
 /* Ekstrak URL src otomatis jika user paste seluruh tag <iframe ...> dari Figma */
 function extractFigmaSrc(raw){
@@ -399,8 +460,13 @@ let state={
   susAnswers: load(KEY_SUS,[]),
   idx:0,
   timerStart:null,
+  timerBase:0,
   timerId:null,
+  timerContextKey:null,
   elapsed:0,
+  pendingSyncRender:false,
+  formDirty:false,
+  interviewDraft:{},
   adminAuthed:false,
   adminUser:null,
   modSession:null,
@@ -409,6 +475,7 @@ let state={
   editingSusId:null,
   editingResultId:null,
   editingInterviewId:null,
+  addingInterviewFor:null,
   caseProtoFilter:"__all__",
   questionProtoFilter:"__all__",
   susProtoFilter:"__all__",
@@ -421,39 +488,267 @@ let state={
   importModal:null
 };
 
-/* ---- data write helpers: Firestore kalau aktif, localStorage kalau tidak ---- */
-function saveCases(){ if(fbReady){ fbDb.collection("config").doc("cases").set({list:state.cases}); } else { save(KEY_CASES,state.cases); render(); } }
+/* ---- centralized timer helpers (tahan re-render & aman saat pindah TC) ---- */
+function computeCurrentElapsed(){
+  if(state.timerId && state.timerStart!=null){
+    return state.timerBase + Math.max(0, Math.floor((Date.now()-state.timerStart)/1000));
+  }
+  return Math.max(0, Math.floor(state.elapsed||0));
+}
+
+function updateTimerDom(){
+  const lbl=document.getElementById("active-timer-lbl");
+  if(lbl) lbl.textContent=fmtTime(state.elapsed);
+}
+
+function syncTimerButtons(){
+  const running=!!state.timerId;
+  const hasElapsed=(state.elapsed||0)>0 || state.timerBase>0;
+  const startBtn=document.getElementById("timer-start-btn");
+  if(startBtn){
+    startBtn.disabled=running;
+    if(running) startBtn.textContent="Sedang berjalan...";
+    else if(hasElapsed) startBtn.textContent="▶ Lanjut Timer";
+    else startBtn.textContent="Mulai Tugas (Start Timer)";
+  }
+  const pauseBtn=document.getElementById("timer-pause-btn");
+  if(pauseBtn){
+    pauseBtn.disabled=!running;
+  }
+  const resetBtn=document.getElementById("timer-reset-btn");
+  if(resetBtn){
+    resetBtn.disabled=!running && !hasElapsed;
+  }
+  const doneBtn=document.getElementById("timer-done-btn");
+  if(doneBtn && doneBtn.dataset.requireStarted==="true"){
+    doneBtn.disabled=!(running || hasElapsed);
+  }
+}
+
+function ensureTimerContext(ctxKey){
+  if(state.timerContextKey!==ctxKey){
+    if(state.timerId){ clearInterval(state.timerId); state.timerId=null; }
+    state.timerStart=null;
+    state.timerBase=0;
+    state.elapsed=0;
+    state.timerContextKey=ctxKey;
+  }
+}
+
+function startTaskTimer(ctxKey){
+  ensureTimerContext(ctxKey);
+  if(state.timerId){ clearInterval(state.timerId); state.timerId=null; }
+  state.timerStart=Date.now();
+  state.timerId=setInterval(()=>{
+    state.elapsed=computeCurrentElapsed();
+    updateTimerDom();
+  }, 250);
+  state.elapsed=computeCurrentElapsed();
+  updateTimerDom();
+  syncTimerButtons();
+}
+
+function pauseTaskTimer(){
+  if(state.timerId){
+    state.elapsed=computeCurrentElapsed();
+    state.timerBase=state.elapsed;
+    clearInterval(state.timerId);
+    state.timerId=null;
+    state.timerStart=null;
+    updateTimerDom();
+    syncTimerButtons();
+  }
+}
+
+function resetTaskTimer(ctxKey){
+  if(state.timerId){ clearInterval(state.timerId); state.timerId=null; }
+  state.timerStart=null;
+  state.timerBase=0;
+  state.elapsed=0;
+  if(ctxKey!==undefined) state.timerContextKey=ctxKey;
+  updateTimerDom();
+  syncTimerButtons();
+}
+
+function stopTaskTimer(resetElapsed=false){
+  const finalSec=computeCurrentElapsed();
+  if(state.timerId){ clearInterval(state.timerId); state.timerId=null; }
+  state.timerStart=null;
+  state.timerBase=0;
+  state.elapsed=resetElapsed ? 0 : finalSec;
+  if(resetElapsed) state.timerContextKey=null;
+  updateTimerDom();
+  return finalSec;
+}
+
+/* Update tampilan jam segera saat tab kembali aktif */
+document.addEventListener("visibilitychange", ()=>{
+  if(!document.hidden && state.timerId){
+    state.elapsed=computeCurrentElapsed();
+    updateTimerDom();
+  }
+});
+
+/* ---- smart sync guard: cegah onSnapshot menghapus ketikan / timer / modal aktif ---- */
+function canAutoRender(){
+  if(state.timerId!==null) return false;
+  if(state.importModal!==null) return false;
+  if(state.editingResultId!==null) return false;
+  if(state.editingInterviewId!==null) return false;
+  if(state.addingInterviewFor!==null) return false;
+  if(state.editingCaseId!==null || state.editingQuestionId!==null || state.editingSusId!==null) return false;
+  if(state.showManualT1Form) return false;
+  if(["task","seq","interview","sus"].includes(state.view)) return false;
+  if(state.view==="adminModerate" && state.modSession!==null) return false;
+  if(state.formDirty) return false;
+  const active=document.activeElement;
+  const app=document.getElementById("app");
+  if(active && app && app.contains(active) && ["INPUT","TEXTAREA","SELECT"].includes(active.tagName)){
+    return false;
+  }
+  return true;
+}
+
+function updateSyncBadge(){
+  const b=document.getElementById("sync-status-badge");
+  if(!b) return;
+  if(state.pendingSyncRender){
+    b.className="badge badge-warn sync-btn";
+    b.textContent="🔄 Ada data baru — klik untuk muat ulang tampilan";
+    b.title="Klik untuk memperbarui tampilan dengan data terbaru dari backend";
+  } else {
+    b.className="badge";
+    b.textContent="🔄 Tersambung ke backend (sinkron antar device)";
+    b.title="Data otomatis tersinkronisasi dengan aman di latar belakang";
+  }
+}
+
+function requestSyncRender(){
+  if(canAutoRender()){
+    state.pendingSyncRender=false;
+    render();
+  } else {
+    state.pendingSyncRender=true;
+    updateSyncBadge();
+  }
+}
+
+function forceRefresh(){
+  state.formDirty=false;
+  state.pendingSyncRender=false;
+  render();
+}
+
+/* ---- helper atomic batch write Firestore (maks 400 operasi/batch) ---- */
+function commitBatchOps(ops, onDone){
+  if(!fbReady || !ops.length){ if(onDone) onDone(); return Promise.resolve(); }
+  const chunks=[];
+  for(let i=0;i<ops.length;i+=400) chunks.push(ops.slice(i,i+400));
+  return chunks.reduce((chain, chunk)=>{
+    return chain.then(()=>{
+      const batch=fbDb.batch();
+      chunk.forEach(op=>{
+        const ref=fbDb.collection(op.col).doc(op.id);
+        if(op.type==="set") batch.set(ref, op.data);
+        else if(op.type==="update") batch.update(ref, op.data);
+        else if(op.type==="delete") batch.delete(ref);
+      });
+      return batch.commit();
+    });
+  }, Promise.resolve()).then(()=>{
+    if(onDone) onDone();
+  }).catch(err=>{
+    console.warn("Firestore batch error:", err);
+    if(onDone) onDone(err);
+  });
+}
+
+/* ---- data write helpers: Firestore kalau aktif (dengan optimistic update), localStorage kalau tidak ---- */
+function saveCases(){
+  state.formDirty=false;
+  if(fbReady){ fbDb.collection("config").doc("cases").set({list:state.cases}).catch(e=>console.warn("saveCases err",e)); render(); }
+  else { save(KEY_CASES,state.cases); render(); }
+}
 function saveQuestions(){
   state.questions=normalizeQuestionsList(state.questions);
-  if(fbReady){ fbDb.collection("config").doc("questions").set({list:state.questions}); }
+  state.formDirty=false;
+  if(fbReady){ fbDb.collection("config").doc("questions").set({list:state.questions}).catch(e=>console.warn("saveQuestions err",e)); render(); }
   else { save(KEY_QUESTIONS,state.questions); render(); }
 }
 function saveSusQuestions(){
   state.susQuestions=normalizeSusQuestionsList(state.susQuestions);
-  if(fbReady){ fbDb.collection("config").doc("susQuestions").set({list:state.susQuestions}); }
+  state.formDirty=false;
+  if(fbReady){ fbDb.collection("config").doc("susQuestions").set({list:state.susQuestions}).catch(e=>console.warn("saveSusQuestions err",e)); render(); }
   else { save(KEY_SUS_Q,state.susQuestions); render(); }
 }
-function saveCodeOwners(){ if(fbReady){ fbDb.collection("config").doc("codeOwners").set({map:state.codeOwners}); } else { save(KEY_CODES,state.codeOwners); } }
+function saveCodeOwners(){
+  if(fbReady){ fbDb.collection("config").doc("codeOwners").set({map:state.codeOwners}).catch(e=>console.warn("saveCodeOwners err",e)); }
+  else { save(KEY_CODES,state.codeOwners); }
+}
 function saveTesterAccounts(){
   state.testerAccounts=normalizeTesterList(state.testerAccounts);
-  if(fbReady){ fbDb.collection("config").doc("testerAccounts").set({list:state.testerAccounts}); }
+  state.formDirty=false;
+  if(fbReady){ fbDb.collection("config").doc("testerAccounts").set({list:state.testerAccounts}).catch(e=>console.warn("saveTesterAccounts err",e)); render(); }
   else { save(KEY_TESTERS,state.testerAccounts); render(); }
 }
-function addResult(rec){ if(fbReady){ fbDb.collection("results").doc(rec.id).set(rec); } else { state.results=[...state.results,rec]; save(KEY_RESULTS,state.results); } }
+function addResult(rec){
+  state.results=[...state.results.filter(r=>r.id!==rec.id), rec];
+  if(fbReady){ fbDb.collection("results").doc(rec.id).set(rec).catch(e=>console.warn("addResult err",e)); }
+  else { save(KEY_RESULTS,state.results); }
+}
 function addResultsBulk(recs){
   if(!recs.length) return;
+  const ids=new Set(recs.map(r=>r.id));
+  state.results=[...state.results.filter(r=>!ids.has(r.id)), ...recs];
   if(fbReady){
-    recs.forEach(rec=>fbDb.collection("results").doc(rec.id).set(rec));
+    const ops=recs.map(rec=>({type:"set",col:"results",id:rec.id,data:rec}));
+    commitBatchOps(ops);
+    render();
   } else {
-    state.results=[...state.results,...recs];
     save(KEY_RESULTS,state.results);
     render();
   }
 }
-function updateResult(id,patch){ if(fbReady){ fbDb.collection("results").doc(id).update(patch); } else { state.results=state.results.map(r=>r.id===id?{...r,...patch}:r); save(KEY_RESULTS,state.results); render(); } }
-function addInterview(rec){ if(fbReady){ fbDb.collection("interview").doc(rec.id).set(rec); } else { state.interview=[...state.interview,rec]; save(KEY_INTERVIEW,state.interview); } }
-function addSUS(rec){ if(fbReady){ fbDb.collection("sus").doc(rec.id).set(rec); } else { state.susAnswers=[...state.susAnswers,rec]; save(KEY_SUS,state.susAnswers); } }
-function updateInterview(id,patch){ if(fbReady){ fbDb.collection("interview").doc(id).update(patch); } else { state.interview=state.interview.map(r=>r.id===id?{...r,...patch}:r); save(KEY_INTERVIEW,state.interview); render(); } }
+function updateResult(id,patch){
+  state.results=state.results.map(r=>r.id===id?{...r,...patch}:r);
+  if(fbReady){ fbDb.collection("results").doc(id).update(patch).catch(e=>console.warn("updateResult err",e)); }
+  else { save(KEY_RESULTS,state.results); }
+}
+function deleteResultById(id){
+  state.results=state.results.filter(r=>r.id!==id);
+  if(fbReady){ fbDb.collection("results").doc(id).delete().catch(e=>console.warn("deleteResult err",e)); }
+  else { save(KEY_RESULTS,state.results); }
+}
+function addInterview(rec){
+  return addInterviewsBulk([rec]);
+}
+function addInterviewsBulk(recs){
+  if(!recs.length) return Promise.resolve();
+  const ids=new Set(recs.map(r=>r.id));
+  state.interview=[...state.interview.filter(r=>!ids.has(r.id)), ...recs];
+  if(fbReady){
+    const ops=recs.map(rec=>({type:"set",col:"interview",id:rec.id,data:rec}));
+    return commitBatchOps(ops);
+  } else {
+    save(KEY_INTERVIEW,state.interview);
+    return Promise.resolve();
+  }
+}
+function updateInterview(id,patch){
+  state.interview=state.interview.map(r=>r.id===id?{...r,...patch}:r);
+  if(fbReady){ fbDb.collection("interview").doc(id).update(patch).catch(e=>console.warn("updateInterview err",e)); }
+  else { save(KEY_INTERVIEW,state.interview); }
+}
+function deleteInterviewById(id){
+  state.interview=state.interview.filter(r=>r.id!==id);
+  if(fbReady){ fbDb.collection("interview").doc(id).delete().catch(e=>console.warn("deleteInterview err",e)); }
+  else { save(KEY_INTERVIEW,state.interview); }
+}
+function addSUS(rec){
+  state.susAnswers=[...state.susAnswers.filter(r=>r.id!==rec.id), rec];
+  if(fbReady){ fbDb.collection("sus").doc(rec.id).set(rec).catch(e=>console.warn("addSUS err",e)); }
+  else { save(KEY_SUS,state.susAnswers); }
+}
 function releaseParticipantCode(name){
   const lower=name.trim().toLowerCase();
   let changed=false;
@@ -464,88 +759,132 @@ function releaseParticipantCode(name){
 }
 function deleteParticipantData(name){
   releaseParticipantCode(name);
+  const delRes=state.results.filter(r=>r.participant===name);
+  const delIv=state.interview.filter(r=>r.participant===name);
+  const delSus=state.susAnswers.filter(r=>r.participant===name);
+  state.results=state.results.filter(r=>r.participant!==name);
+  state.interview=state.interview.filter(r=>r.participant!==name);
+  state.susAnswers=state.susAnswers.filter(r=>r.participant!==name);
   if(fbReady){
-    state.results.filter(r=>r.participant===name).forEach(r=>fbDb.collection("results").doc(r.id).delete());
-    state.interview.filter(r=>r.participant===name).forEach(r=>fbDb.collection("interview").doc(r.id).delete());
-    state.susAnswers.filter(r=>r.participant===name).forEach(r=>fbDb.collection("sus").doc(r.id).delete());
+    const ops=[
+      ...delRes.map(r=>({type:"delete",col:"results",id:r.id})),
+      ...delIv.map(r=>({type:"delete",col:"interview",id:r.id})),
+      ...delSus.map(r=>({type:"delete",col:"sus",id:r.id}))
+    ];
+    commitBatchOps(ops);
+    render();
   } else {
-    state.results=state.results.filter(r=>r.participant!==name);
-    state.interview=state.interview.filter(r=>r.participant!==name);
-    state.susAnswers=state.susAnswers.filter(r=>r.participant!==name);
     save(KEY_RESULTS,state.results); save(KEY_INTERVIEW,state.interview); save(KEY_SUS,state.susAnswers); render();
   }
 }
-function deletePrototypeResults(protoName){
+function deletePrototypeResults(protoName, skipRender=false){
+  const delRes=state.results.filter(r=>r.prototype===protoName);
+  const delSus=state.susAnswers.filter(r=>r.prototype===protoName);
+  state.results=state.results.filter(r=>r.prototype!==protoName);
+  state.susAnswers=state.susAnswers.filter(r=>r.prototype!==protoName);
   if(fbReady){
-    state.results.filter(r=>r.prototype===protoName).forEach(r=>fbDb.collection("results").doc(r.id).delete());
-    state.susAnswers.filter(r=>r.prototype===protoName).forEach(r=>fbDb.collection("sus").doc(r.id).delete());
+    const ops=[
+      ...delRes.map(r=>({type:"delete",col:"results",id:r.id})),
+      ...delSus.map(r=>({type:"delete",col:"sus",id:r.id}))
+    ];
+    const p=commitBatchOps(ops);
+    if(!skipRender) render();
+    return p;
   } else {
-    state.results=state.results.filter(r=>r.prototype!==protoName);
-    state.susAnswers=state.susAnswers.filter(r=>r.prototype!==protoName);
     save(KEY_RESULTS,state.results); save(KEY_SUS,state.susAnswers);
-    render();
+    if(!skipRender) render();
+    return Promise.resolve();
   }
 }
 function deleteAllParticipantData(){
   state.codeOwners={};
   saveCodeOwners();
+  const delRes=[...state.results], delIv=[...state.interview], delSus=[...state.susAnswers];
+  state.results=[]; state.interview=[]; state.susAnswers=[];
   if(fbReady){
-    state.results.forEach(r=>fbDb.collection("results").doc(r.id).delete());
-    state.interview.forEach(r=>fbDb.collection("interview").doc(r.id).delete());
-    state.susAnswers.forEach(r=>fbDb.collection("sus").doc(r.id).delete());
+    const ops=[
+      ...delRes.map(r=>({type:"delete",col:"results",id:r.id})),
+      ...delIv.map(r=>({type:"delete",col:"interview",id:r.id})),
+      ...delSus.map(r=>({type:"delete",col:"sus",id:r.id}))
+    ];
+    commitBatchOps(ops);
+    render();
   } else {
-    state.results=[];
-    state.interview=[];
-    state.susAnswers=[];
     save(KEY_RESULTS,state.results); save(KEY_INTERVIEW,state.interview); save(KEY_SUS,state.susAnswers); render();
   }
 }
 
 function initSync(){
   if(!fbReady){ render(); return; }
+  /* Tampilkan UI awal langsung tanpa menunggu seluruh listener selesai */
+  render();
   fbDb.collection("config").doc("cases").onSnapshot(s=>{
-    if(s.exists && s.data().list) state.cases=s.data().list; else fbDb.collection("config").doc("cases").set({list:state.cases});
-    render();
-  });
+    if(s.exists && s.data().list) state.cases=s.data().list;
+    else if(!s.exists && !s.metadata.fromCache) fbDb.collection("config").doc("cases").set({list:state.cases});
+    requestSyncRender();
+  }, e=>console.warn("cases snapshot err",e));
   fbDb.collection("config").doc("questions").onSnapshot(s=>{
-    if(s.exists && s.data().list) state.questions=normalizeQuestionsList(s.data().list); else fbDb.collection("config").doc("questions").set({list:state.questions});
-    render();
-  });
+    if(s.exists && s.data().list) state.questions=normalizeQuestionsList(s.data().list);
+    else if(!s.exists && !s.metadata.fromCache) fbDb.collection("config").doc("questions").set({list:state.questions});
+    requestSyncRender();
+  }, e=>console.warn("questions snapshot err",e));
   fbDb.collection("config").doc("susQuestions").onSnapshot(s=>{
-    if(s.exists && s.data().list) state.susQuestions=normalizeSusQuestionsList(s.data().list); else fbDb.collection("config").doc("susQuestions").set({list:state.susQuestions});
-    render();
-  });
+    if(s.exists && s.data().list) state.susQuestions=normalizeSusQuestionsList(s.data().list);
+    else if(!s.exists && !s.metadata.fromCache) fbDb.collection("config").doc("susQuestions").set({list:state.susQuestions});
+    requestSyncRender();
+  }, e=>console.warn("susQuestions snapshot err",e));
   fbDb.collection("config").doc("testerAccounts").onSnapshot(s=>{
     if(s.exists && s.data().list) state.testerAccounts=normalizeTesterList(s.data().list);
-    else fbDb.collection("config").doc("testerAccounts").set({list:state.testerAccounts});
-    render();
-  });
+    else if(!s.exists && !s.metadata.fromCache) fbDb.collection("config").doc("testerAccounts").set({list:state.testerAccounts});
+    requestSyncRender();
+  }, e=>console.warn("testerAccounts snapshot err",e));
   fbDb.collection("config").doc("codeOwners").onSnapshot(s=>{
     if(s.exists && s.data().map) state.codeOwners=s.data().map;
-    render();
+    requestSyncRender();
+  }, e=>console.warn("codeOwners snapshot err",e));
+  fbDb.collection("results").orderBy("timestamp").onSnapshot(s=>{
+    state.results=s.docs.map(d=>d.data());
+    requestSyncRender();
+  }, e=>console.warn("results snapshot err",e));
+  fbDb.collection("interview").orderBy("timestamp").onSnapshot(s=>{
+    state.interview=s.docs.map(d=>d.data());
+    requestSyncRender();
+  }, e=>console.warn("interview snapshot err",e));
+  fbDb.collection("sus").orderBy("timestamp").onSnapshot(s=>{
+    state.susAnswers=s.docs.map(d=>d.data());
+    requestSyncRender();
+  }, e=>console.warn("sus snapshot err",e));
+}
+
+function clearInterviewDraftFor(participant, prototype){
+  const prefix=`${participant}||${prototype||""}||`;
+  Object.keys(state.interviewDraft).forEach(k=>{
+    if(k.startsWith(prefix)) delete state.interviewDraft[k];
   });
-  fbDb.collection("results").orderBy("timestamp").onSnapshot(s=>{ state.results=s.docs.map(d=>d.data()); render(); });
-  fbDb.collection("interview").orderBy("timestamp").onSnapshot(s=>{ state.interview=s.docs.map(d=>d.data()); render(); });
-  fbDb.collection("sus").orderBy("timestamp").onSnapshot(s=>{ state.susAnswers=s.docs.map(d=>d.data()); render(); });
 }
 
 function resetParticipantSession(){
-  if(state.timerId){ clearInterval(state.timerId); state.timerId=null; }
+  stopTaskTimer(true);
+  clearInterviewDraftFor(state.participant, state.selectedPrototype);
   state.participant=null;
   state.accessCode=null;
   state.pic="";
   state.sessionMode=null;
   state.selectedPrototype=null;
   state.idx=0;
-  state.elapsed=0;
+  state.formDirty=false;
+  state.pendingSyncRender=false;
   state.view="login";
   render();
 }
 
 function resetModSession(){
-  if(state.timerId){ clearInterval(state.timerId); state.timerId=null; }
+  stopTaskTimer(true);
+  if(state.modSession){
+    clearInterviewDraftFor(state.modSession.participant, state.modSession.prototype);
+  }
   state.modSession=null;
-  state.elapsed=0;
+  state.formDirty=false;
 }
 
 function logoutAdmin(){
@@ -557,7 +896,10 @@ function logoutAdmin(){
   state.editingSusId=null;
   state.editingResultId=null;
   state.editingInterviewId=null;
+  state.addingInterviewFor=null;
   state.importModal=null;
+  state.formDirty=false;
+  state.pendingSyncRender=false;
   state.view="adminLogin";
   render();
 }
@@ -583,6 +925,15 @@ function render(){
   if(state.importModal){
     app.appendChild(renderImportTargetModal());
   }
+  if(state.editingResultId){
+    const targetRes=state.results.find(r=>r.id===state.editingResultId);
+    if(targetRes) app.appendChild(renderEditResultModal(targetRes));
+    else state.editingResultId=null;
+  }
+  if(state.addingInterviewFor){
+    app.appendChild(renderAddInterviewModal(state.addingInterviewFor));
+  }
+  updateSyncBadge();
 }
 
 function el(tag,cls,html){const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e;}
@@ -818,10 +1169,10 @@ function questionCode(q){
 function casesForProto(proto){ return state.cases.filter(c=>c.prototype===proto); }
 function currentCases(){ return casesForProto(state.selectedPrototype); }
 function questionsForProto(proto){
-  const p=(proto||"").trim();
+  const p=(proto||"").trim().toLowerCase();
   return state.questions.filter(q=>{
     const qp=(q.prototype||ALL_PROTO_LABEL).trim();
-    return qp===ALL_PROTO_LABEL || qp===p;
+    return qp===ALL_PROTO_LABEL || qp.toLowerCase()===p;
   });
 }
 
@@ -860,7 +1211,22 @@ function header(){
     nav.appendChild(adminLogoutBtn);
   }
   h.appendChild(nav);
-  if(fbReady){ const b=el("div","badge","🔄 Tersambung ke backend (sinkron antar device)"); h.appendChild(b); }
+  if(fbReady){
+    const b=el("button","badge","🔄 Tersambung ke backend (sinkron antar device)");
+    b.id="sync-status-badge";
+    b.type="button";
+    b.style.border="1px solid var(--border)";
+    b.onclick=()=>{
+      if(state.pendingSyncRender){
+        if(state.timerId){
+          return alert("Timer sedang berjalan. Selesaikan atau jeda tugas dulu sebelum memuat ulang tampilan.");
+        }
+        if(state.formDirty && !confirm("Ada perubahan/ketikan yang belum disimpan. Tetap muat ulang tampilan dengan data terbaru?")) return;
+        forceRefresh();
+      }
+    };
+    h.appendChild(b);
+  }
   return h;
 }
 
@@ -958,7 +1324,9 @@ function viewLogin(){
       saveCodeOwners();
     }
     state.participant=name; state.accessCode=code; state.pic=picInput.value.trim(); state.sessionMode=mode;
-    state.selectedPrototype=proto; state.idx=0; state.elapsed=0; state.view="task"; render();
+    state.selectedPrototype=proto; state.idx=0; state.formDirty=false; state.pendingSyncRender=false;
+    resetTaskTimer(null);
+    state.view="task"; render();
   };
   card.appendChild(btn);
   w.appendChild(card);
@@ -992,19 +1360,21 @@ function viewTask(){
   top.appendChild(scenBox);
 
   if(isUnmod){
+    const ctxKey=`unmod:${state.participant||""}:${state.selectedPrototype||""}:${tc.id||state.idx}`;
+    ensureTimerContext(ctxKey);
     const timerRow=el("div","flex items-center gap-3 flex-wrap mt-3");
     const timerLbl=el("div","mono text-2xl font-bold px-2",fmtTime(state.elapsed));
+    timerLbl.id="active-timer-lbl";
     timerRow.appendChild(timerLbl);
-    const startBtn=el("button","btn", state.timerId?"Sedang berjalan...":"Mulai Tugas (Start Timer)");
+    const startBtn=el("button","btn", state.timerId?"Sedang berjalan...":(state.elapsed>0?"▶ Lanjut Timer":"Mulai Tugas (Start Timer)"));
+    startBtn.id="timer-start-btn";
     startBtn.disabled=!!state.timerId;
-    startBtn.onclick=()=>{
-      state.timerStart=Date.now(); state.elapsed=0;
-      state.timerId=setInterval(()=>{state.elapsed=Math.floor((Date.now()-state.timerStart)/1000); timerLbl.textContent=fmtTime(state.elapsed);},1000);
-      startBtn.disabled=true; startBtn.textContent="Sedang berjalan..."; doneBtn.disabled=false;
-    };
+    startBtn.onclick=()=>startTaskTimer(ctxKey);
     const doneBtn=el("button","btn-outline","Tugas Selesai");
-    doneBtn.disabled=true;
-    doneBtn.onclick=()=>{ clearInterval(state.timerId); state.timerId=null; state.view="seq"; render(); };
+    doneBtn.id="timer-done-btn";
+    doneBtn.dataset.requireStarted="true";
+    doneBtn.disabled=!(state.timerId || state.elapsed>0);
+    doneBtn.onclick=()=>{ stopTaskTimer(false); state.formDirty=false; state.view="seq"; render(); };
     timerRow.append(startBtn,doneBtn);
     top.appendChild(timerRow);
   } else {
@@ -1045,9 +1415,21 @@ function viewTask(){
 function renderRecordingForm({participant,accessCode,pic,mode,recordedBy,tc,elapsed,onSaved}){
   const w=el("div","card p-6 sm:p-7");
   w.appendChild(el("div","text-lg font-bold mb-1.5",`Catat Hasil Tugas — ${caseCode(tc)} (${esc(tc.title)})`));
-  const sub=el("div","text-xs mb-4",`Partisipan: ${esc(participant)} · Durasi tercatat: ${fmtTime(elapsed)}`);
+  const sub=el("div","text-xs mb-4",`Partisipan: ${esc(participant)} · Durasi dari timer: <b class="mono">${fmtTime(elapsed)}</b> (${Math.max(0,Math.round(elapsed||0))} detik)`);
   sub.style.color="var(--muted)";
   w.appendChild(sub);
+
+  let modDurInput=null;
+  if(mode==="Moderated"){
+    modDurInput=document.createElement("input");
+    modDurInput.value=fmtTime(elapsed);
+    modDurInput.placeholder="Contoh: 00:25 atau 25";
+    w.appendChild(fieldGroup(
+      "Durasi Tugas (mm:ss atau detik — opsional koreksi)",
+      modDurInput,
+      "Otomatis terisi dari timer. Jika tadi lupa menekan Start Timer atau ingin mengoreksi, ketik format mm:ss (mis. 01:12) atau angka detik (mis. 72)."
+    ));
+  }
 
   const legend=el("div","text-xs mb-3 leading-relaxed");
   legend.style.color="var(--muted)";
@@ -1129,6 +1511,13 @@ function renderRecordingForm({participant,accessCode,pic,mode,recordedBy,tc,elap
     if(!status) return alert("Pilih status penyelesaian tugas dulu ya.");
     const excl=isExcludedStatus(status);
     if(!excl && !picked) return alert("Pilih skor SEQ 1-7 dulu ya.");
+    let finalDur = elapsed;
+    if(modDurInput){
+      const parsed=parseDurationInput(modDurInput.value);
+      if(!parsed.ok) return alert(parsed.error);
+      finalDur = parsed.value;
+    }
+    if(excl && (finalDur===0 || finalDur===null)) finalDur=null;
     const rec={
       id:newId("r"),
       participant,
@@ -1140,7 +1529,7 @@ function renderRecordingForm({participant,accessCode,pic,mode,recordedBy,tc,elap
       conditionId:caseCode(tc),
       testCaseId:tc.id,
       testCaseTitle:tc.title,
-      durationSec: excl && elapsed===0 ? null : elapsed,
+      durationSec: finalDur,
       status,
       tsr:tsrOf(status),
       notes:notes.value.trim(),
@@ -1148,6 +1537,7 @@ function renderRecordingForm({participant,accessCode,pic,mode,recordedBy,tc,elap
       timestamp:new Date().toISOString()
     };
     addResult(rec);
+    state.formDirty=false;
     onSaved();
   };
   w.appendChild(submit);
@@ -1158,7 +1548,7 @@ function renderInterviewForm({participant,accessCode,pic,mode,prototype,onSaved}
   const qList=questionsForProto(prototype);
   const w=el("div","card p-6 sm:p-7");
   w.appendChild(el("div","text-lg font-bold mb-1.5",`Sesi Wawancara — ${esc(participant)}`));
-  const sub=el("div","text-sm mb-5",`Catat jawaban berdasarkan pengalaman menguji ${prototype?`<b>${esc(prototype)}</b>`:"prototype"} tadi (${qList.length} pertanyaan).`);
+  const sub=el("div","text-sm mb-5",`Catat jawaban berdasarkan pengalaman menguji ${prototype?`<b>${esc(prototype)}</b>`:"prototype"} tadi (${qList.length} pertanyaan). Ketikan tersimpan sementara sebagai draft agar tidak hilang jika berpindah tab.`);
   sub.style.color="var(--muted)";
   w.appendChild(sub);
   let lastCat=null;
@@ -1167,30 +1557,42 @@ function renderInterviewForm({participant,accessCode,pic,mode,prototype,onSaved}
       w.appendChild(el("div","font-bold mt-4 mb-2.5 text-sm","📂 "+esc(q.category)));
       lastCat=q.category;
     }
+    const draftKey=`${participant}||${prototype||""}||${q.id}`;
     const ta=document.createElement("textarea");
     ta.rows=2;
     ta.placeholder="Tulis jawaban wawancara di sini...";
+    if(state.interviewDraft[draftKey]!=null) ta.value=state.interviewDraft[draftKey];
+    ta.addEventListener("input",()=>{
+      state.interviewDraft[draftKey]=ta.value;
+    });
     w.appendChild(fieldGroup(`${questionCode(q)}. ${esc(q.text)}`,ta));
     return {q,ta};
   });
   const submit=el("button","btn mt-2","Selesai & Simpan Wawancara");
   submit.onclick=()=>{
+    const filled=boxes.filter(b=>b.ta.value.trim());
+    const emptyCount=boxes.length - filled.length;
+    if(boxes.length && emptyCount>0){
+      const ok=confirm(`Masih ada ${emptyCount} pertanyaan wawancara yang belum diisi. Lanjut simpan yang sudah terisi saja? (Jawaban kosong tetap bisa dilengkapi nanti di tab Hasil & Export.)`);
+      if(!ok) return;
+    }
     const ts=new Date().toISOString();
-    boxes.filter(b=>b.ta.value.trim()).forEach(b=>{
-      addInterview({
-        id:newId("iv"),
-        participant,
-        accessCode:accessCode||"",
-        pic:pic||"",
-        mode,
-        prototype:prototype||"",
-        wawancaraId:questionCode(b.q),
-        category:b.q.category||"",
-        question:b.q.text,
-        answer:b.ta.value.trim(),
-        timestamp:ts
-      });
-    });
+    const recs=filled.map(b=>({
+      id:newId("iv"),
+      participant,
+      accessCode:accessCode||"",
+      pic:pic||"",
+      mode,
+      prototype:prototype||"",
+      wawancaraId:questionCode(b.q),
+      category:b.q.category||"",
+      question:b.q.text,
+      answer:b.ta.value.trim(),
+      timestamp:ts
+    }));
+    addInterviewsBulk(recs);
+    clearInterviewDraftFor(participant, prototype);
+    state.formDirty=false;
     onSaved();
   };
   w.appendChild(submit);
@@ -1208,7 +1610,7 @@ function viewSEQ(){
     tc,
     elapsed:state.elapsed,
     onSaved:()=>{
-      state.idx++; state.elapsed=0;
+      state.idx++; resetTaskTimer(null); state.formDirty=false;
       state.view = state.idx>=currentCases().length ? (questionsForProto(state.selectedPrototype).length?"interview":"sus") : "task";
       render();
     }
@@ -1335,7 +1737,7 @@ function adminTabs(active){
   ];
   items.forEach(([key,viewName,label])=>{
     const tabEl=el("div","tab"+(active===key?" active":""),label);
-    tabEl.onclick=()=>{state.view=viewName;render();};
+    tabEl.onclick=()=>{ state.formDirty=false; state.pendingSyncRender=false; state.view=viewName; render(); };
     t.appendChild(tabEl);
   });
   return t;
@@ -1379,6 +1781,7 @@ function viewAdminModerate(){
       if(!proto) return alert("Pilih prototype dulu ya.");
       if(!pname) return alert("Isi nama/kode partisipan dulu ya.");
       if(!casesForProto(proto).length) return alert("Prototype ini belum memiliki test case.");
+      resetTaskTimer(null);
       state.modSession={
         participant:pname,
         pic:picInput.value.trim()||state.adminUser||"",
@@ -1386,7 +1789,7 @@ function viewAdminModerate(){
         idx:0,
         step:"task"
       };
-      state.elapsed=0;
+      state.formDirty=false;
       render();
     };
     card.appendChild(btn);
@@ -1424,19 +1827,28 @@ function viewAdminModerate(){
       box.appendChild(sd);
     });
 
+    const ctxKey=`mod:${ms.participant}:${ms.prototype}:${tc.id||ms.idx}`;
+    ensureTimerContext(ctxKey);
     const timerRow=el("div","flex items-center gap-3 flex-wrap mt-4");
     const timerLbl=el("div","mono text-2xl font-bold px-2",fmtTime(state.elapsed));
+    timerLbl.id="active-timer-lbl";
     timerRow.appendChild(timerLbl);
-    const startBtn=el("button","btn", state.timerId?"Sedang berjalan...":"Mulai Tugas (Start Timer)");
+    const startBtn=el("button","btn", state.timerId?"Sedang berjalan...":(state.elapsed>0?"▶ Lanjut Timer":"Mulai Tugas (Start Timer)"));
+    startBtn.id="timer-start-btn";
     startBtn.disabled=!!state.timerId;
-    startBtn.onclick=()=>{
-      state.timerStart=Date.now(); state.elapsed=0;
-      state.timerId=setInterval(()=>{state.elapsed=Math.floor((Date.now()-state.timerStart)/1000); timerLbl.textContent=fmtTime(state.elapsed);},1000);
-      startBtn.disabled=true; startBtn.textContent="Sedang berjalan...";
-    };
+    startBtn.onclick=()=>startTaskTimer(ctxKey);
+    const pauseBtn=el("button","btn-outline","⏸ Jeda");
+    pauseBtn.id="timer-pause-btn";
+    pauseBtn.disabled=!state.timerId;
+    pauseBtn.onclick=()=>pauseTaskTimer();
+    const resetBtn=el("button","btn-outline","↺ Reset");
+    resetBtn.id="timer-reset-btn";
+    resetBtn.disabled=!state.timerId && state.elapsed===0;
+    resetBtn.onclick=()=>{ if(state.elapsed===0 && !state.timerId) return; resetTaskTimer(ctxKey); };
     const doneBtn=el("button","btn-outline","Catat Hasil Tugas →");
-    doneBtn.onclick=()=>{ if(state.timerId){ clearInterval(state.timerId); state.timerId=null; } ms.step="seq"; render(); };
-    timerRow.append(startBtn,doneBtn);
+    doneBtn.id="timer-done-btn";
+    doneBtn.onclick=()=>{ stopTaskTimer(false); state.formDirty=false; ms.step="seq"; render(); };
+    timerRow.append(startBtn,pauseBtn,resetBtn,doneBtn);
     box.appendChild(timerRow);
     w.appendChild(box);
   } else if(ms.step==="seq"){
@@ -1450,7 +1862,7 @@ function viewAdminModerate(){
       tc,
       elapsed:state.elapsed,
       onSaved:()=>{
-        ms.idx++; state.elapsed=0;
+        ms.idx++; resetTaskTimer(null); state.formDirty=false;
         ms.step = ms.idx>=cases.length ? (questionsForProto(ms.prototype).length?"interview":"sus") : "task";
         render();
       }
@@ -1538,7 +1950,7 @@ function viewAdminTesters(){
       saveCodeOwners();
     }
     saveTesterAccounts();
-    if(fbReady){ codeIn.value=""; nameIn.value=""; roleIn.value=""; }
+    codeIn.value=""; nameIn.value=""; roleIn.value="";
   };
   form.appendChild(addBtn);
   w.appendChild(form);
@@ -1993,9 +2405,10 @@ function viewAdminCases(){
           state.cases=state.cases.map(c=>c.id===target.id?{...c,...updated}:c);
           state.lastProto=updated.prototype;
           state.editingCaseId=null;
+          state.formDirty=false;
           saveCases();
         },
-        onCancel:()=>{ state.editingCaseId=null; render(); }
+        onCancel:()=>{ state.editingCaseId=null; state.formDirty=false; render(); }
       }));
     } else {
       state.editingCaseId=null;
@@ -2259,9 +2672,10 @@ function viewAdminQuestions(){
           state.questions=state.questions.map(q=>q.id===target.id?{...q,...updated}:q);
           state.lastQuestionProto=updated.prototype;
           state.editingQuestionId=null;
+          state.formDirty=false;
           saveQuestions();
         },
-        onCancel:()=>{ state.editingQuestionId=null; render(); }
+        onCancel:()=>{ state.editingQuestionId=null; state.formDirty=false; render(); }
       }));
     } else {
       state.editingQuestionId=null;
@@ -2569,9 +2983,10 @@ function viewAdminSus(){
           state.susQuestions=state.susQuestions.map(q=>q.id===target.id?{...q,...updated}:q);
           state.lastSusProto=updated.prototype;
           state.editingSusId=null;
+          state.formDirty=false;
           saveSusQuestions();
         },
-        onCancel:()=>{ state.editingSusId=null; render(); }
+        onCancel:()=>{ state.editingSusId=null; state.formDirty=false; render(); }
       }));
     } else {
       state.editingSusId=null;
@@ -2765,8 +3180,7 @@ function handleImportTesting1Excel(file){
       }
 
       if(replace){
-        targetProtos.forEach(p=>deletePrototypeResults(p));
-        setTimeout(()=>addResultsBulk(imported),150);
+        Promise.all(targetProtos.map(p=>deletePrototypeResults(p,true))).then(()=>addResultsBulk(imported));
       } else {
         addResultsBulk(imported);
       }
@@ -2885,13 +3299,15 @@ function renderBeforeAfterSection(prototypes){
   selB.style.width="auto";
   selB.innerHTML=prototypes.map(p=>`<option value="${esc(p)}">Before: ${esc(p)}</option>`).join("");
   selB.value=state.compareBefore;
-  selB.onchange=()=>{ state.compareBefore=selB.value; render(); };
+  selB.setAttribute("data-no-dirty","true");
+  selB.onchange=()=>{ state.compareBefore=selB.value; state.formDirty=false; render(); };
 
   const selA=document.createElement("select");
   selA.style.width="auto";
+  selA.setAttribute("data-no-dirty","true");
   selA.innerHTML=prototypes.map(p=>`<option value="${esc(p)}">After: ${esc(p)}</option>`).join("");
   selA.value=state.compareAfter;
-  selA.onchange=()=>{ state.compareAfter=selA.value; render(); };
+  selA.onchange=()=>{ state.compareAfter=selA.value; state.formDirty=false; render(); };
 
   selRow.append(selB, el("span","font-bold","→"), selA);
   head.appendChild(selRow);
@@ -3126,9 +3542,10 @@ function viewAdminResults(){
   const right=el("div","flex gap-2.5 items-center flex-wrap");
   const sel=document.createElement("select");
   sel.style.width="auto";
+  sel.setAttribute("data-no-dirty","true");
   sel.innerHTML=`<option value="__all__">Semua Partisipan</option>`+participants.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("");
   sel.value=state.resultFilter;
-  sel.onchange=()=>{state.resultFilter=sel.value; render();};
+  sel.onchange=()=>{state.resultFilter=sel.value; state.formDirty=false; render();};
   const expBtn=el("button","btn","⬇ Export Excel");
   expBtn.onclick=exportExcel;
   right.append(sel,expBtn);
@@ -3169,50 +3586,39 @@ function viewAdminResults(){
       card.appendChild(sum);
 
       const tbl=document.createElement("table");
-      tbl.innerHTML=`<tr><th>ID</th><th>Prototype</th><th>Tugas</th><th>Status (TSR)</th><th>Durasi</th><th>SEQ</th><th>Waktu</th></tr>`+
+      tbl.innerHTML=`<tr><th>ID</th><th>Prototype</th><th>Tugas</th><th>Status (TSR)</th><th>Durasi</th><th>SEQ</th><th>Waktu</th><th>Aksi</th></tr>`+
         rows.map(r=>{
           const tVal=effectiveTsr(r);
           const tDisp=tVal===null ? "dikecualikan" : tVal;
           const sDisp=(!isExcludedStatus(r.status) && r.seq) ? `${r.seq}/7` : (r.seq ? `${r.seq}/7 (excl)` : "-");
-          return `<tr><td>${esc(r.conditionId||"-")}</td><td>${esc(r.prototype||"-")}</td><td>${esc(r.testCaseTitle)}</td><td>${statusLabel(r.status)} (${tDisp})</td><td class="mono">${fmtTime(r.durationSec)}</td><td class="mono">${sDisp}</td><td style="color:var(--muted)">${new Date(r.timestamp).toLocaleString()}</td></tr>`;
+          return `<tr>
+            <td>${esc(r.conditionId||"-")}</td>
+            <td>${esc(r.prototype||"-")}</td>
+            <td>${esc(r.testCaseTitle)}</td>
+            <td>${statusLabel(r.status)} (${tDisp})</td>
+            <td class="mono">${fmtTime(r.durationSec)}</td>
+            <td class="mono">${sDisp}</td>
+            <td style="color:var(--muted)">${new Date(r.timestamp).toLocaleString()}</td>
+            <td style="white-space:nowrap"><button type="button" class="btn-outline btn-sm" data-edit-res="${esc(r.id)}">✏️ Edit</button></td>
+          </tr>`;
         }).join("");
+      tbl.querySelectorAll("[data-edit-res]").forEach(btn=>{
+        btn.onclick=()=>{
+          state.editingResultId=btn.getAttribute("data-edit-res");
+          render();
+        };
+      });
       const tblWrap=el("div","overflow-x-auto"); tblWrap.appendChild(tbl);
       card.appendChild(tblWrap);
 
       card.appendChild(el("div","font-semibold mt-4 mb-2 text-sm","📝 Status & Actual Result / Catatan (bisa diedit)"));
       rows.forEach(r=>{
-        const nd=el("div","text-xs mb-3 p-3 rounded-lg");
+        const nd=el("div","text-xs mb-2.5 p-3 rounded-lg flex items-start justify-between gap-3 flex-wrap");
         nd.style.background="var(--bg)";
-        if(state.editingResultId===r.id){
-          const stSel=document.createElement("select");
-          stSel.innerHTML=`
-            <option value="success">✅ Success (1)</option>
-            <option value="partial">🟡 Partial Success (0.5)</option>
-            <option value="fail">❌ Fail (0)</option>
-            <option value="blocked">🚫 Blocked (Error Teknis — dikecualikan)</option>
-            <option value="na">➖ N/A (Fitur Tidak Ada — dikecualikan)</option>`;
-          stSel.value=r.status||"fail";
-
-          const ta=document.createElement("textarea"); ta.rows=2; ta.value=r.notes||"";
-          const btnWrap=el("div","flex gap-2 mt-2");
-          const saveBtn=el("button","btn-outline","Simpan");
-          saveBtn.onclick=()=>{
-            const newSt=stSel.value;
-            updateResult(r.id,{status:newSt,tsr:tsrOf(newSt),notes:ta.value.trim()});
-            state.editingResultId=null;
-            render();
-          };
-          const cancelBtn=el("button","btn-outline","Batal");
-          cancelBtn.onclick=()=>{ state.editingResultId=null; render(); };
-          btnWrap.append(saveBtn,cancelBtn);
-          nd.appendChild(el("div","font-bold mb-2",esc(r.testCaseTitle)));
-          nd.append(fieldGroup("Status Tugas",stSel),fieldGroup("Actual Result / Catatan",ta),btnWrap);
-        } else {
-          nd.innerHTML=`<div class="mb-1.5"><b>${esc(r.testCaseTitle)}</b> [${statusLabel(r.status)}]: <span style="color:var(--muted)">${esc(r.notes||"(kosong)")}</span></div>`;
-          const editBtn=el("button","btn-outline","✏️ Edit Status/Catatan");
-          editBtn.onclick=()=>{ state.editingResultId=r.id; render(); };
-          nd.appendChild(editBtn);
-        }
+        const infoDiv=el("div","flex-1 min-w-[200px]",`<div><b>${esc(r.conditionId?r.conditionId+" · ":"")}${esc(r.testCaseTitle)}</b> [${statusLabel(r.status)}] · Durasi: <span class="mono">${fmtTime(r.durationSec)}</span> · SEQ: <span class="mono">${r.seq?r.seq+"/7":"-"}</span></div><div class="mt-1" style="color:var(--muted)">${esc(r.notes||"(catatan kosong)")}</div>`);
+        const editBtn=el("button","btn-outline btn-sm","✏️ Edit");
+        editBtn.onclick=()=>{ state.editingResultId=r.id; render(); };
+        nd.append(infoDiv, editBtn);
         card.appendChild(nd);
       });
     }
@@ -3227,26 +3633,97 @@ function viewAdminResults(){
       });
     }
 
-    if(iv.length){
-      card.appendChild(el("div","font-semibold mt-4 mb-2 text-sm","🗣 Jawaban Wawancara (bisa diedit)"));
-      iv.forEach(r=>{
-        const qa=el("div","text-xs mb-3 p-3 rounded-lg");
+    /* Section Wawancara SELALU tampil agar jawaban yang hilang/belum terisi bisa langsung ditambahkan */
+    const pProtos=[...new Set([...rows.map(r=>r.prototype),...susRec.map(r=>r.prototype),...iv.map(r=>r.prototype)].filter(Boolean))];
+    const defaultIvProto=(()=>{
+      for(const pr of pProtos){
+        const mq=questionsForProto(pr);
+        const existingForPr=iv.filter(ans=>protoMatches(ans.prototype,pr));
+        if(mq.some(q=>!existingForPr.some(ans=>interviewMatchesQuestion(ans,q)))) return pr;
+      }
+      return pProtos[0] || allPrototypeNames(false)[0] || "";
+    })();
+    const missingTotal=pProtos.reduce((acc,pr)=>{
+      const mq=questionsForProto(pr);
+      const existingForPr=iv.filter(ans=>protoMatches(ans.prototype,pr));
+      return acc + mq.filter(q=>!existingForPr.some(ans=>interviewMatchesQuestion(ans,q))).length;
+    }, 0);
+    const expectedTotal=pProtos.reduce((acc,pr)=>acc + questionsForProto(pr).length, 0);
+
+    const ivHeader=el("div","flex items-center justify-between gap-2 flex-wrap mt-5 mb-2.5");
+    const ivTitleWrap=el("div","flex items-center gap-2 flex-wrap");
+    ivTitleWrap.appendChild(el("div","font-semibold text-sm","🗣 Jawaban Wawancara"));
+    if(expectedTotal>0){
+      if(missingTotal===0 && iv.length>0){
+        ivTitleWrap.appendChild(el("span","badge badge-ok",`Lengkap (${iv.length} jawaban)`));
+      } else {
+        ivTitleWrap.appendChild(el("span","badge badge-warn",`Terisi: ${iv.length} · ${missingTotal} pertanyaan belum diisi`));
+      }
+    } else if(iv.length>0){
+      ivTitleWrap.appendChild(el("span","badge",`${iv.length} jawaban`));
+    } else {
+      ivTitleWrap.appendChild(el("span","badge badge-muted","Belum ada jawaban"));
+    }
+    const addIvBtn=el("button","btn-outline btn-sm", missingTotal>0 ? `+ Lengkapi / Tambah Jawaban (${missingTotal})` : "+ Tambah Jawaban Wawancara");
+    addIvBtn.onclick=()=>{
+      state.addingInterviewFor={
+        participant:p,
+        prototype:defaultIvProto,
+        modeTab:missingTotal>0 ? "missing" : "single"
+      };
+      render();
+    };
+    ivHeader.append(ivTitleWrap, addIvBtn);
+    card.appendChild(ivHeader);
+
+    if(!iv.length){
+      const emptyIv=el("div","text-xs p-3 rounded-lg","Belum ada jawaban wawancara tercatat untuk partisipan ini. Klik tombol "+ Tambah / Lengkapi Jawaban" di atas untuk mengisi jawaban yang hilang atau terlewat.");
+      emptyIv.style.background="var(--bg)";
+      emptyIv.style.color="var(--muted)";
+      card.appendChild(emptyIv);
+    } else {
+      const sortedIv=[...iv].sort((a,b)=>{
+        const pCmp=naturalCodeCompare(a.prototype||"", b.prototype||"");
+        if(pCmp!==0) return pCmp;
+        const cCmp=naturalCodeCompare(a.wawancaraId||"", b.wawancaraId||"");
+        if(cCmp!==0) return cCmp;
+        return String(a.timestamp||"").localeCompare(String(b.timestamp||""));
+      });
+      sortedIv.forEach(r=>{
+        const qa=el("div","text-xs mb-2.5 p-3 rounded-lg");
         qa.style.background="var(--bg)";
         if(state.editingInterviewId===r.id){
-          const ta=document.createElement("textarea"); ta.rows=2; ta.value=r.answer;
-          const btnWrap=el("div","flex gap-2 mt-2");
-          const saveBtn=el("button","btn-outline","Simpan");
-          saveBtn.onclick=()=>{ updateInterview(r.id,{answer:ta.value.trim()}); state.editingInterviewId=null; render(); };
-          const cancelBtn=el("button","btn-outline","Batal");
-          cancelBtn.onclick=()=>{ state.editingInterviewId=null; render(); };
+          const ta=document.createElement("textarea"); ta.rows=3; ta.value=r.answer||"";
+          const btnWrap=el("div","flex gap-2 mt-2 flex-wrap");
+          const saveBtn=el("button","btn btn-sm","Simpan");
+          saveBtn.onclick=()=>{
+            const val=ta.value.trim();
+            if(!val) return alert("Jawaban tidak boleh kosong. Jika ingin menghapus, gunakan tombol Hapus.");
+            updateInterview(r.id,{answer:val});
+            state.editingInterviewId=null;
+            state.formDirty=false;
+            render();
+          };
+          const cancelBtn=el("button","btn-outline btn-sm","Batal");
+          cancelBtn.onclick=()=>{ state.editingInterviewId=null; state.formDirty=false; render(); };
           btnWrap.append(saveBtn,cancelBtn);
-          qa.append(fieldGroup(`${esc(r.wawancaraId||"")} ${esc(r.question)}`,ta),btnWrap);
+          qa.append(fieldGroup(`${esc(r.wawancaraId?r.wawancaraId+" · ":"")}${esc(r.question)}`,ta),btnWrap);
         } else {
           const pTag=r.prototype?`<span class="badge badge-muted ml-1">${esc(r.prototype)}</span>`:"";
-          qa.innerHTML=`<div class="font-bold mb-1">${esc(r.wawancaraId||"")} ${esc(r.question)} ${pTag}</div><div class="mb-2" style="color:var(--muted)">${esc(r.answer)}</div>`;
-          const editBtn=el("button","btn-outline","✏️ Edit");
+          const cTag=r.category?`<span class="badge badge-muted ml-1">${esc(r.category)}</span>`:"";
+          qa.innerHTML=`<div class="font-bold mb-1">${r.wawancaraId?`<span class="badge mr-1">${esc(r.wawancaraId)}</span>`:""}${esc(r.question)} ${pTag}${cTag}</div><div class="mb-2 whitespace-pre-wrap" style="color:var(--muted)">${esc(r.answer)}</div>`;
+          const actWrap=el("div","flex gap-2 flex-wrap");
+          const editBtn=el("button","btn-outline btn-sm","✏️ Edit");
           editBtn.onclick=()=>{ state.editingInterviewId=r.id; render(); };
-          qa.appendChild(editBtn);
+          const delIvBtn=el("button","btn-danger-outline btn-sm","🗑 Hapus");
+          delIvBtn.onclick=()=>{
+            if(confirm(`Hapus jawaban wawancara "${r.wawancaraId||r.question}" milik "${p}"?`)){
+              deleteInterviewById(r.id);
+              render();
+            }
+          };
+          actWrap.append(editBtn, delIvBtn);
+          qa.appendChild(actWrap);
         }
         card.appendChild(qa);
       });
@@ -3417,6 +3894,372 @@ async function exportExcel(){
     else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="hasil_usability_testing.xlsx"; a.click(); }
   }catch(e){ alert("Export gagal atau dibatalkan."); }
 }
+
+/* ==================== MODAL EDIT HASIL TUGAS (LENGKAP) ==================== */
+function renderEditResultModal(r){
+  const backdrop=el("div","modal-backdrop");
+  backdrop.onclick=(e)=>{ if(e.target===backdrop){ state.editingResultId=null; state.formDirty=false; render(); } };
+  const card=el("div","card modal-card modal-card-lg p-6");
+  card.appendChild(el("div","text-lg font-bold mb-1",`✏️ Edit Hasil Tugas — ${esc(r.conditionId||"-")}`));
+  const meta=el("div","text-xs mb-4",`Partisipan: <b>${esc(r.participant||"-")}</b> · Waktu tercatat: ${new Date(r.timestamp).toLocaleString()}`+(r.recordedBy?` · Oleh: ${esc(r.recordedBy)}`:""));
+  meta.style.color="var(--muted)";
+  card.appendChild(meta);
+
+  const gridTop=el("div","grid grid-cols-1 sm:grid-cols-2 gap-x-4");
+  const cidIn=document.createElement("input");
+  cidIn.value=r.conditionId||"";
+  cidIn.placeholder="Contoh: TC-01";
+  const protoIn=document.createElement("input");
+  protoIn.value=r.prototype||"";
+  protoIn.placeholder="Nama prototype / versi";
+  const dlId="proto-dl-edit-"+r.id;
+  protoIn.setAttribute("list", dlId);
+  const dl=document.createElement("datalist");
+  dl.id=dlId;
+  const knownProtos=[...new Set([...allPrototypeNames(false), ...state.results.map(x=>x.prototype).filter(Boolean)])];
+  dl.innerHTML=knownProtos.map(pr=>`<option value="${esc(pr)}"></option>`).join("");
+  const protoWrap=el("div"); protoWrap.append(protoIn, dl);
+  gridTop.append(fieldGroup("Condition ID", cidIn), fieldGroup("Prototype / Versi", protoWrap));
+  card.appendChild(gridTop);
+
+  const titleIn=document.createElement("input");
+  titleIn.value=r.testCaseTitle||"";
+  titleIn.placeholder="Judul tugas / condition";
+  card.appendChild(fieldGroup("Judul Tugas / Condition *", titleIn));
+
+  const stSel=document.createElement("select");
+  stSel.innerHTML=`
+    <option value="success">✅ Success (1)</option>
+    <option value="partial">🟡 Partial Success (0.5)</option>
+    <option value="fail">❌ Fail (0)</option>
+    <option value="blocked">🚫 Blocked (Error Teknis — dikecualikan)</option>
+    <option value="na">➖ N/A (Fitur Tidak Ada — dikecualikan)</option>`;
+  stSel.value=r.status||"fail";
+
+  const exclNote=el("div","step text-xs mt-1");
+  exclNote.innerHTML="ℹ️ <b>Status Dikecualikan:</b> Tugas ini otomatis tidak dihitung dalam rata-rata TSR, SEQ, maupun Durasi.";
+  exclNote.style.display=isExcludedStatus(stSel.value)?"block":"none";
+  stSel.onchange=()=>{ exclNote.style.display=isExcludedStatus(stSel.value)?"block":"none"; };
+  const stWrap=el("div"); stWrap.append(stSel, exclNote);
+  card.appendChild(fieldGroup("Status Penyelesaian Tugas (TSR)", stWrap));
+
+  const durIn=document.createElement("input");
+  durIn.value=(r.durationSec!=null && r.durationSec!=="" && !isNaN(Number(r.durationSec))) ? fmtTime(r.durationSec) : "";
+  durIn.placeholder="Format mm:ss (mis. 00:25) atau detik (mis. 25). Kosongkan jika N/A.";
+  const durPreview=el("div","field-hint");
+  function refreshDurPreview(){
+    const p=parseDurationInput(durIn.value);
+    if(!p.ok){ durPreview.textContent="⚠️ "+p.error; durPreview.style.color="#c95b52"; }
+    else if(p.value===null){ durPreview.textContent="Kosong (tidak dihitung dalam rata-rata durasi)."; durPreview.style.color="var(--muted)"; }
+    else { durPreview.textContent=`Terbaca: ${p.value} detik (${fmtTime(p.value)})`; durPreview.style.color="var(--muted)"; }
+  }
+  durIn.addEventListener("input", refreshDurPreview);
+  refreshDurPreview();
+  const durWrap=el("div"); durWrap.append(durIn, durPreview);
+  card.appendChild(fieldGroup("Durasi (mm:ss atau detik)", durWrap));
+
+  let pickedSeq=(r.seq!=null && r.seq!=="" && Number(r.seq)>0) ? Number(r.seq) : null;
+  const scale=el("div","flex gap-2 flex-wrap items-center");
+  function paintSeqBtns(){
+    [...scale.querySelectorAll("[data-edit-seq]")].forEach(c=>{
+      const active=Number(c.dataset.editSeq)===pickedSeq;
+      c.style.background=active?"var(--brand)":"var(--surf)";
+      c.style.color=active?"#fff":"var(--text)";
+      c.style.borderColor=active?"var(--brand)":"var(--input-border)";
+    });
+  }
+  for(let i=1;i<=7;i++){
+    const b=el("button","btn-outline mono",""+i);
+    b.type="button";
+    b.style.minWidth="40px";
+    b.dataset.editSeq=i;
+    b.onclick=()=>{ pickedSeq=i; paintSeqBtns(); state.formDirty=true; };
+    scale.appendChild(b);
+  }
+  const clrSeq=el("button","btn-outline btn-sm","Kosongkan SEQ");
+  clrSeq.type="button";
+  clrSeq.onclick=()=>{ pickedSeq=null; paintSeqBtns(); state.formDirty=true; };
+  scale.appendChild(clrSeq);
+  paintSeqBtns();
+  card.appendChild(fieldGroup("Skor SEQ (1–7, opsional jika Blocked / N/A)", scale));
+
+  const notesTa=document.createElement("textarea");
+  notesTa.rows=3;
+  notesTa.value=r.notes||"";
+  notesTa.placeholder="Actual result, catatan kendala teknis, atau alasan N/A...";
+  card.appendChild(fieldGroup("Actual Result / Catatan", notesTa));
+
+  const foot=el("div","flex items-center justify-between gap-2.5 flex-wrap mt-4 pt-3 border-t");
+  foot.style.borderColor="var(--border)";
+  const delBtn=el("button","btn-danger-outline btn-sm","🗑 Hapus Baris Ini");
+  delBtn.type="button";
+  delBtn.onclick=()=>{
+    if(confirm(`Hapus hasil "${r.conditionId||""} ${r.testCaseTitle}" milik "${r.participant}"?`)){
+      deleteResultById(r.id);
+      state.editingResultId=null;
+      state.formDirty=false;
+      render();
+    }
+  };
+  const rightBtns=el("div","flex gap-2.5 flex-wrap");
+  const cancelBtn=el("button","btn-outline","Batal");
+  cancelBtn.type="button";
+  cancelBtn.onclick=()=>{ state.editingResultId=null; state.formDirty=false; render(); };
+  const saveBtn=el("button","btn","Simpan Perubahan");
+  saveBtn.type="button";
+  saveBtn.onclick=()=>{
+    const newTitle=titleIn.value.trim();
+    if(!newTitle) return alert("Judul tugas tidak boleh kosong.");
+    const parsedDur=parseDurationInput(durIn.value);
+    if(!parsedDur.ok) return alert(parsedDur.error);
+    const newSt=stSel.value;
+    updateResult(r.id,{
+      conditionId:cidIn.value.trim()||"-",
+      prototype:protoIn.value.trim(),
+      testCaseTitle:newTitle,
+      status:newSt,
+      tsr:tsrOf(newSt),
+      durationSec:parsedDur.value,
+      seq:pickedSeq,
+      notes:notesTa.value.trim()
+    });
+    state.editingResultId=null;
+    state.formDirty=false;
+    render();
+  };
+  rightBtns.append(cancelBtn, saveBtn);
+  foot.append(delBtn, rightBtns);
+  card.appendChild(foot);
+  backdrop.appendChild(card);
+  return backdrop;
+}
+
+/* ==================== MODAL TAMBAH / LENGKAPI HASIL WAWANCARA ==================== */
+function renderAddInterviewModal(ctx){
+  const p=ctx.participant;
+  const rows=state.results.filter(r=>r.participant===p);
+  const susRec=state.susAnswers.filter(r=>r.participant===p);
+  const iv=state.interview.filter(r=>r.participant===p);
+  const base=rows[0]||iv[0]||susRec[0]||{participant:p,accessCode:"",pic:state.adminUser||"",mode:"Moderated"};
+
+  const protoOptions=[...new Set([
+    ...rows.map(r=>r.prototype),
+    ...susRec.map(r=>r.prototype),
+    ...iv.map(r=>r.prototype),
+    ...allPrototypeNames(false)
+  ].filter(Boolean))];
+  let selectedProto=ctx.prototype && protoOptions.includes(ctx.prototype) ? ctx.prototype : (protoOptions[0]||"");
+  ctx.prototype=selectedProto;
+
+  const backdrop=el("div","modal-backdrop");
+  backdrop.onclick=(e)=>{ if(e.target===backdrop){ state.addingInterviewFor=null; state.formDirty=false; render(); } };
+  const card=el("div","card modal-card modal-card-lg p-6");
+
+  const head=el("div","flex items-start justify-between gap-2 mb-3");
+  head.appendChild(el("div","",`<div class="text-lg font-bold">🗣 Tambah / Lengkapi Jawaban Wawancara</div><div class="text-xs mt-0.5" style="color:var(--muted)">Partisipan: <b>${esc(p)}</b></div>`));
+  const xBtn=el("button","btn-outline btn-sm","✕");
+  xBtn.type="button";
+  xBtn.onclick=()=>{ state.addingInterviewFor=null; state.formDirty=false; render(); };
+  head.appendChild(xBtn);
+  card.appendChild(head);
+
+  /* Pilih prototype */
+  const protoSel=document.createElement("select");
+  protoSel.setAttribute("data-no-dirty","true");
+  protoSel.innerHTML=protoOptions.map(pr=>`<option value="${esc(pr)}">${esc(pr)}</option>`).join("")+`<option value="__new__">+ Prototype lain...</option>`;
+  if(selectedProto) protoSel.value=selectedProto;
+  const protoNew=document.createElement("input");
+  protoNew.placeholder="Ketik nama prototype";
+  protoNew.style.display=protoOptions.length?"none":"block";
+  protoNew.style.marginTop="8px";
+  protoSel.onchange=()=>{
+    if(protoSel.value==="__new__"){
+      protoNew.style.display="block";
+    } else {
+      protoNew.style.display="none";
+      ctx.prototype=protoSel.value;
+      render();
+    }
+  };
+  const protoWrap=el("div"); protoWrap.append(protoSel, protoNew);
+  card.appendChild(fieldGroup("Prototype / Versi", protoWrap));
+
+  const getProtoVal=()=> protoSel.value==="__new__" ? protoNew.value.trim() : protoSel.value.trim();
+
+  /* Data pertanyaan kosong untuk prototype terpilih */
+  const masterQs=questionsForProto(selectedProto);
+  const existingForProto=iv.filter(ans=>protoMatches(ans.prototype, selectedProto));
+  const missingQs=masterQs.filter(q=>!existingForProto.some(ans=>interviewMatchesQuestion(ans,q)));
+
+  /* Tab Mode */
+  const modeBar=el("div","flex gap-2 flex-wrap mb-4");
+  const tabMissing=el("div","tab text-xs"+(ctx.modeTab==="missing"?" active":""),`📋 Lengkapi yang Kosong (${missingQs.length})`);
+  tabMissing.onclick=()=>{ ctx.modeTab="missing"; render(); };
+  const tabSingle=el("div","tab text-xs"+(ctx.modeTab==="single"?" active":""),"➕ Tambah 1 Pertanyaan (Pilih / Kustom)");
+  tabSingle.onclick=()=>{ ctx.modeTab="single"; render(); };
+  modeBar.append(tabMissing, tabSingle);
+  card.appendChild(modeBar);
+
+  if(ctx.modeTab==="missing"){
+    if(!missingQs.length){
+      const doneBox=el("div","step text-xs");
+      doneBox.innerHTML=`✅ Semua pertanyaan wawancara untuk <b>${esc(selectedProto||"prototype ini")}</b> sudah memiliki jawaban! Jika ingin menambah pertanyaan lain/kustom, klik tab <b>"➕ Tambah 1 Pertanyaan (Pilih / Kustom)"</b>.`;
+      card.appendChild(doneBox);
+      const foot=el("div","flex justify-end mt-4");
+      const closeBtn=el("button","btn-outline","Tutup");
+      closeBtn.onclick=()=>{ state.addingInterviewFor=null; state.formDirty=false; render(); };
+      foot.appendChild(closeBtn);
+      card.appendChild(foot);
+    } else {
+      const hint=el("div","text-xs mb-3",`Isi jawaban yang hilang atau terlewat (boleh diisi sebagian dulu lalu simpan). Data tersimpan sekaligus secara atomik ke backend dan otomatis masuk ke Export Excel.`);
+      hint.style.color="var(--muted)";
+      card.appendChild(hint);
+
+      let lastCat=null;
+      const entries=[];
+      missingQs.forEach(q=>{
+        if(q.category && q.category!==lastCat){
+          card.appendChild(el("div","font-semibold text-xs mt-3 mb-1.5","📂 "+esc(q.category)));
+          lastCat=q.category;
+        }
+        const ta=document.createElement("textarea");
+        ta.rows=2;
+        ta.placeholder="Tulis jawaban wawancara...";
+        card.appendChild(fieldGroup(`${esc(questionCode(q))}. ${esc(q.text)}`, ta));
+        entries.push({q, ta});
+      });
+
+      const foot=el("div","flex justify-end gap-2.5 mt-4 pt-3 border-t flex-wrap");
+      foot.style.borderColor="var(--border)";
+      const cancelBtn=el("button","btn-outline","Batal");
+      cancelBtn.onclick=()=>{ state.addingInterviewFor=null; state.formDirty=false; render(); };
+      const saveBtn=el("button","btn","Simpan Jawaban Terisi");
+      saveBtn.onclick=()=>{
+        const protoVal=getProtoVal();
+        const filled=entries.filter(e=>e.ta.value.trim());
+        if(!filled.length) return alert("Isi minimal satu jawaban wawancara terlebih dahulu.");
+        const ts=new Date().toISOString();
+        const recs=filled.map(({q,ta})=>({
+          id:newId("iv"),
+          participant:p,
+          accessCode:base.accessCode||"",
+          pic:base.pic||state.adminUser||"",
+          mode:base.mode||"Moderated",
+          prototype:protoVal,
+          wawancaraId:questionCode(q),
+          category:q.category||"",
+          question:q.text,
+          answer:ta.value.trim(),
+          timestamp:ts
+        }));
+        addInterviewsBulk(recs);
+        state.addingInterviewFor=null;
+        state.formDirty=false;
+        render();
+      };
+      foot.append(cancelBtn, saveBtn);
+      card.appendChild(foot);
+    }
+  } else {
+    const qSel=document.createElement("select");
+    qSel.innerHTML=masterQs.map(q=>{
+      const already=existingForProto.some(ans=>interviewMatchesQuestion(ans,q));
+      const label=`${questionCode(q)} — ${q.text}${already?" [Sudah diisi]":""}`;
+      return `<option value="${esc(q.id)}">${esc(label)}</option>`;
+    }).join("")+`<option value="__custom__">+ Pertanyaan kustom (ketik manual)...</option>`;
+    if(!masterQs.length) qSel.value="__custom__";
+
+    const customWrap=el("div");
+    const cIdIn=document.createElement("input"); cIdIn.placeholder="Opsional (contoh: WC-05)";
+    const cCatIn=document.createElement("input"); cCatIn.placeholder="Opsional (contoh: Pertanyaan Umum)";
+    const cTextIn=document.createElement("input"); cTextIn.placeholder="Tulis teks pertanyaan wawancara...";
+    customWrap.append(
+      fieldGroup("Wawancara ID (Opsional)", cIdIn),
+      fieldGroup("Kategori (Opsional)", cCatIn),
+      fieldGroup("Pertanyaan Wawancara *", cTextIn)
+    );
+    customWrap.style.display=qSel.value==="__custom__"?"block":"none";
+    qSel.onchange=()=>{ customWrap.style.display=qSel.value==="__custom__"?"block":"none"; };
+
+    const ansTa=document.createElement("textarea");
+    ansTa.rows=4;
+    ansTa.placeholder="Tulis jawaban partisipan...";
+
+    card.appendChild(fieldGroup("Pilih Pertanyaan", qSel));
+    card.appendChild(customWrap);
+    card.appendChild(fieldGroup("Jawaban Wawancara *", ansTa));
+
+    const foot=el("div","flex justify-end gap-2.5 mt-4 pt-3 border-t flex-wrap");
+    foot.style.borderColor="var(--border)";
+    const cancelBtn=el("button","btn-outline","Batal");
+    cancelBtn.onclick=()=>{ state.addingInterviewFor=null; state.formDirty=false; render(); };
+    const saveBtn=el("button","btn","Simpan Jawaban");
+    saveBtn.onclick=()=>{
+      const protoVal=getProtoVal();
+      const ansVal=ansTa.value.trim();
+      if(!ansVal) return alert("Jawaban wawancara wajib diisi.");
+      let wId="", wCat="", wText="";
+      if(qSel.value==="__custom__"){
+        wText=cTextIn.value.trim();
+        if(!wText) return alert("Teks pertanyaan wajib diisi.");
+        wId=cIdIn.value.trim();
+        wCat=cCatIn.value.trim();
+      } else {
+        const pickedQ=masterQs.find(q=>q.id===qSel.value);
+        if(!pickedQ) return alert("Pilih pertanyaan terlebih dahulu.");
+        wId=questionCode(pickedQ);
+        wCat=pickedQ.category||"";
+        wText=pickedQ.text;
+      }
+      addInterviewsBulk([{
+        id:newId("iv"),
+        participant:p,
+        accessCode:base.accessCode||"",
+        pic:base.pic||state.adminUser||"",
+        mode:base.mode||"Moderated",
+        prototype:protoVal,
+        wawancaraId:wId,
+        category:wCat,
+        question:wText,
+        answer:ansVal,
+        timestamp:new Date().toISOString()
+      }]);
+      state.addingInterviewFor=null;
+      state.formDirty=false;
+      render();
+    };
+    foot.append(cancelBtn, saveBtn);
+    card.appendChild(foot);
+  }
+
+  backdrop.appendChild(card);
+  return backdrop;
+}
+
+/* Deteksi interaksi input agar auto-sync tidak menghapus ketikan pengguna */
+document.getElementById("app").addEventListener("input", (e)=>{
+  const t=e.target;
+  if(t && ["INPUT","TEXTAREA"].includes(t.tagName) && t.getAttribute("data-no-dirty")!=="true"){
+    state.formDirty=true;
+  }
+});
+document.getElementById("app").addEventListener("change", (e)=>{
+  const t=e.target;
+  if(t && t.tagName==="SELECT" && t.getAttribute("data-no-dirty")!=="true"){
+    state.formDirty=true;
+  }
+});
+document.addEventListener("keydown", (e)=>{
+  if(e.key==="Escape"){
+    if(state.editingResultId || state.addingInterviewFor || state.importModal){
+      state.editingResultId=null;
+      state.addingInterviewFor=null;
+      state.importModal=null;
+      state.formDirty=false;
+      render();
+    }
+  }
+});
 
 initSync();
 </script>
