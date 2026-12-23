@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Usability Testing — D'Cika Prototype</title>
-<!-- v6: Safe Firestore sync (no destructive auto-refresh), rock-solid timer per TC, full Edit Result modal, Add/Complete Interview Answers modal -->
+<!-- v7: Added Dashboard Analisis & Rumus Visual (Full Excel/CSV upload sandbox + Live data, ISO 9241-11 SVG charts, Paired/Welch t-test, Wilcoxon, Cohen's d, 95% CI, Excel/CSV/PDF export, live worked-example statistical formulas) -->
 <script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <!-- Backend sync (opsional): isi FIREBASE_CONFIG di bawah, aktif otomatis saat dideploy di luar claude.ai (misal GitHub Pages) -->
@@ -270,6 +270,319 @@ th{font-weight:700;background:var(--bg)}
   .btn-danger-outline:hover{ background:#b3453c; border-color:#b3453c; color:#fff; }
 }
 .btn-sm.btn-danger-outline{ padding:.32rem .68rem; font-size:.78rem; border-radius:8px; }
+
+/* ====== v7: DASHBOARD ANALISIS & PENJELASAN RUMUS VISUAL ====== */
+:root{
+  --bad:#b3453c;
+  --bad-bg:rgba(179,69,60,.14);
+  --warn:#b7791f;
+  --warn-bg:rgba(217,164,65,.18);
+  --excl:#7d6e59;
+  --excl-bg:rgba(125,110,89,.16);
+  --info:#3a6b8c;
+  --info-bg:rgba(58,107,140,.14);
+  --brand-soft:rgba(180,117,60,.14);
+  --brand2-soft:rgba(122,155,110,.16);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bad:#f08a82;
+    --bad-bg:rgba(201,91,82,.22);
+    --warn:#f0c46c;
+    --warn-bg:rgba(217,164,65,.22);
+    --excl:#bfb29b;
+    --excl-bg:rgba(156,141,116,.20);
+    --info:#88c0e4;
+    --info-bg:rgba(90,155,196,.22);
+    --brand-soft:rgba(215,154,94,.18);
+    --brand2-soft:rgba(143,183,128,.18);
+  }
+}
+:root[data-theme="dark"]{
+  --bad:#f08a82;
+  --bad-bg:rgba(201,91,82,.22);
+  --warn:#f0c46c;
+  --warn-bg:rgba(217,164,65,.22);
+  --excl:#bfb29b;
+  --excl-bg:rgba(156,141,116,.20);
+  --info:#88c0e4;
+  --info-bg:rgba(90,155,196,.22);
+  --brand-soft:rgba(215,154,94,.18);
+  --brand2-soft:rgba(143,183,128,.18);
+}
+
+.dash-dropzone{
+  border:2px dashed var(--input-border);
+  border-radius:14px;
+  padding:1.1rem 1.25rem;
+  background:var(--bg);
+  text-align:center;
+  cursor:pointer;
+  transition:border-color .15s ease, background-color .15s ease;
+}
+.dash-dropzone:hover, .dash-dropzone.dragover{
+  border-color:var(--brand);
+  background:var(--brand-soft);
+}
+.seg-group{
+  display:inline-flex;
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:3px;
+  gap:2px;
+  flex-wrap:wrap;
+}
+.seg-btn{
+  padding:.42rem .85rem;
+  border-radius:9px;
+  font-size:.82rem;
+  font-weight:600;
+  color:var(--muted);
+  background:transparent;
+  border:none;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.seg-btn:hover:not(.active){ color:var(--text); }
+.seg-btn.active{ background:var(--brand); color:#fff; box-shadow:0 1px 2px rgba(0,0,0,.1); }
+
+.kpi-card-lg{
+  background:var(--surf);
+  border:1px solid var(--border);
+  border-radius:16px;
+  padding:1rem 1.15rem;
+  display:flex;
+  flex-direction:column;
+  gap:.4rem;
+  box-shadow:0 1px 3px rgba(42,32,22,0.04);
+}
+.kpi-val-lg{
+  font-size:1.55rem;
+  font-weight:800;
+  letter-spacing:-0.02em;
+  line-height:1.2;
+}
+.kpi-bar-bg{
+  height:7px;
+  border-radius:99px;
+  background:var(--border);
+  overflow:hidden;
+  position:relative;
+}
+.kpi-bar-fill{
+  height:100%;
+  border-radius:99px;
+  transition:width .35s ease;
+}
+.kpi-bar-pin{
+  position:absolute;
+  top:-2px;
+  bottom:-2px;
+  width:2px;
+  background:var(--text);
+  opacity:.7;
+}
+
+.badge-bad{ background:var(--bad-bg); color:var(--bad); }
+.badge-info{ background:var(--info-bg); color:var(--info); }
+.badge-brand{ background:var(--brand-soft); color:var(--brand); }
+
+.dash-tooltip{
+  position:fixed;
+  z-index:9999;
+  pointer-events:none;
+  background:var(--text);
+  color:var(--surf);
+  font-size:.76rem;
+  line-height:1.45;
+  padding:.5rem .72rem;
+  border-radius:10px;
+  max-width:290px;
+  box-shadow:0 8px 24px rgba(0,0,0,.22);
+  opacity:0;
+  transform:translateY(4px);
+  transition:opacity .12s ease, transform .12s ease;
+}
+.dash-tooltip.show{ opacity:1; transform:translateY(0); }
+
+.chart-wrap{
+  width:100%;
+  overflow-x:auto;
+}
+.chart-wrap svg{
+  display:block;
+  max-width:100%;
+  height:auto;
+}
+
+/* Typographic Formula Rendering */
+.formula-card{
+  background:var(--surf);
+  border:1px solid var(--border);
+  border-left:4px solid var(--brand);
+  border-radius:16px;
+  padding:1.25rem 1.35rem;
+  margin-bottom:1.15rem;
+  box-shadow:0 1px 4px rgba(42,32,22,.04);
+}
+.formula-card.accent-green{ border-left-color:var(--brand2); }
+.formula-card.accent-info{ border-left-color:var(--info); }
+.formula-card.accent-warn{ border-left-color:var(--warn); }
+.formula-card.accent-bad{ border-left-color:var(--bad); }
+
+.math-box{
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-radius:12px;
+  padding:.95rem 1.15rem;
+  overflow-x:auto;
+  margin:.65rem 0;
+}
+.math-eq{
+  font-family:"Cambria Math","STIX Two Math","Georgia","Times New Roman",serif;
+  font-size:1.05rem;
+  color:var(--text);
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:.38rem;
+  line-height:1.4;
+}
+.math-frac{
+  display:inline-flex;
+  flex-direction:column;
+  align-items:center;
+  vertical-align:middle;
+  margin:0 .18rem;
+  font-size:.94em;
+}
+.math-num{
+  border-bottom:1.5px solid currentColor;
+  padding:0 .38rem .16rem;
+  line-height:1.25;
+  text-align:center;
+  white-space:nowrap;
+}
+.math-den{
+  padding:.18rem .38rem 0;
+  line-height:1.25;
+  text-align:center;
+  white-space:nowrap;
+}
+.math-sum{
+  display:inline-flex;
+  flex-direction:column;
+  align-items:center;
+  line-height:1;
+  margin:0 .12rem;
+  vertical-align:middle;
+}
+.math-sum-top,.math-sum-bot{
+  font-size:.66em;
+  line-height:1.1;
+  font-style:italic;
+}
+.math-sum-sym{
+  font-size:1.45em;
+  line-height:.95;
+}
+.math-sqrt{
+  display:inline-flex;
+  align-items:stretch;
+  vertical-align:middle;
+}
+.math-rad-sym{
+  font-size:1.45em;
+  line-height:1.05;
+  margin-right:1px;
+  transform:translateY(1px);
+}
+.math-radicand{
+  border-top:1.5px solid currentColor;
+  padding:.15rem .3rem 0 .2rem;
+  display:inline-flex;
+  align-items:center;
+}
+.math-bar{
+  text-decoration:overline;
+  text-decoration-thickness:1.3px;
+}
+.step-chip{
+  display:inline-flex;
+  align-items:center;
+  gap:.35rem;
+  padding:.32rem .68rem;
+  border-radius:10px;
+  font-size:.78rem;
+  font-weight:600;
+  border:1px solid var(--border);
+  background:var(--surf);
+}
+.dash-mini-table th,.dash-mini-table td{
+  padding:.48rem .6rem;
+  font-size:.8rem;
+}
+.narrative-box{
+  background:var(--bg);
+  border:1px solid var(--border);
+  border-left:4px solid var(--brand2);
+  border-radius:12px;
+  padding:1rem 1.15rem;
+  font-size:.88rem;
+  line-height:1.72;
+}
+.dash-anchor{
+  display:inline-flex;
+  align-items:center;
+  gap:.3rem;
+  padding:.32rem .72rem;
+  border-radius:99px;
+  font-size:.76rem;
+  font-weight:600;
+  background:var(--surf);
+  border:1px solid var(--border);
+  color:var(--text);
+  text-decoration:none;
+  cursor:pointer;
+  transition:all .15s ease;
+}
+.dash-anchor:hover{ border-color:var(--brand); color:var(--brand); }
+.print-only{ display:none; }
+
+@media print{
+  @page{ margin:12mm; size:auto; }
+  :root, :root[data-theme="dark"]{
+    --bg:#ffffff !important;
+    --surf:#ffffff !important;
+    --text:#1f1912 !important;
+    --muted:#5a4d3c !important;
+    --border:#d8cebf !important;
+    --brand:#8e5826 !important;
+    --brand2:#4a6f3d !important;
+    --bad:#a33128 !important;
+    --warn:#925f10 !important;
+    --info:#275372 !important;
+  }
+  body{ background:#fff !important; color:#1f1912 !important; padding:0 !important; }
+  #app{ max-width:100% !important; padding:0 !important; }
+  .no-print, .modal-backdrop, .dash-tooltip{ display:none !important; }
+  .print-only{ display:block !important; }
+  .card, .kpi-card-lg, .formula-card{
+    box-shadow:none !important;
+    break-inside:avoid;
+    page-break-inside:avoid;
+    border-color:#d8cebf !important;
+  }
+  .formula-card{ margin-bottom:.9rem; }
+  .math-box{ break-inside:avoid; page-break-inside:avoid; }
+  .chart-wrap{ overflow:visible !important; }
+  .grid{ display:block !important; }
+  .print-grid-2{ display:grid !important; grid-template-columns:1fr 1fr !important; gap:10px !important; }
+  .print-grid-4{ display:grid !important; grid-template-columns:1fr 1fr 1fr 1fr !important; gap:8px !important; }
+  .print-grid-2 > *, .print-grid-4 > *{ break-inside:avoid; }
+}
+
 </style>
 </head>
 <body>
@@ -485,7 +798,23 @@ let state={
   lastProto:null,
   lastQuestionProto:null,
   lastSusProto:null,
-  importModal:null
+  importModal:null,
+  dashSource:"live",
+  dashUpload:null,
+  dashUploadErr:"",
+  dashBefore:null,
+  dashAfter:null,
+  dashProtoFilter:"__all__",
+  dashModeFilter:"__all__",
+  dashRoleFilter:"__all__",
+  dashTestMode:"paired",
+  dashNormNames:true,
+  dashEnforceCleanExcl:true,
+  dashSlopeMetric:"tsr",
+  dashTraceSusIdx:0,
+  dashDescMetric:"tsr",
+  dashTtestMetric:"tsr",
+  dashFormulaTab:"all"
 };
 
 /* ---- centralized timer helpers (tahan re-render & aman saat pindah TC) ---- */
@@ -906,6 +1235,11 @@ function logoutAdmin(){
 
 function render(){
   const app=document.getElementById("app");
+  if(state.view==="adminDashboard"){
+    app.className="max-w-6xl mx-auto p-4 sm:p-6";
+  } else {
+    app.className="max-w-4xl mx-auto p-4 sm:p-6";
+  }
   app.innerHTML="";
   app.appendChild(header());
   if(state.view==="login") app.appendChild(viewLogin());
@@ -920,6 +1254,7 @@ function render(){
   else if(state.view==="adminQuestions") app.appendChild(viewAdminQuestions());
   else if(state.view==="adminSus") app.appendChild(viewAdminSus());
   else if(state.view==="adminTesters") app.appendChild(viewAdminTesters());
+  else if(state.view==="adminDashboard") app.appendChild(viewAdminDashboard());
   else if(state.view==="adminResults") app.appendChild(viewAdminResults());
 
   if(state.importModal){
@@ -1177,7 +1512,7 @@ function questionsForProto(proto){
 }
 
 function header(){
-  const h=el("div","flex items-center justify-between mb-6 pt-2 flex-wrap gap-3");
+  const h=el("div","flex items-center justify-between mb-6 pt-2 flex-wrap gap-3 no-print");
   h.appendChild(el("div","font-bold text-lg",`🧁 Usability Testing <span style="color:var(--muted);font-weight:400">— D'Cika Prototype</span>`));
   const nav=el("div","flex gap-2.5 text-sm items-center flex-wrap");
   const t1=el("div","tab"+(["login","task","seq","interview","sus","finished"].includes(state.view)?" active":""),"Tester");
@@ -1726,13 +2061,14 @@ function viewAdminLogin(){
 }
 
 function adminTabs(active){
-  const t=el("div","flex gap-2 mb-5 flex-wrap");
+  const t=el("div","flex gap-2 mb-5 flex-wrap no-print");
   const items=[
     ["moderate","adminModerate","🎙️ Moderate Testing"],
     ["cases","adminCases","📋 Kelola Test Case"],
     ["questions","adminQuestions","🗣 Wawancara"],
     ["sus","adminSus","📐 Kelola SUS"],
     ["testers","adminTesters","👥 Akun Tester"],
+    ["dashboard","adminDashboard","📈 Dashboard & Rumus"],
     ["results","adminResults","📊 Hasil & Export"]
   ];
   items.forEach(([key,viewName,label])=>{
@@ -3546,9 +3882,11 @@ function viewAdminResults(){
   sel.innerHTML=`<option value="__all__">Semua Partisipan</option>`+participants.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join("");
   sel.value=state.resultFilter;
   sel.onchange=()=>{state.resultFilter=sel.value; state.formDirty=false; render();};
+  const dashShortcutBtn=el("button","btn-outline","📈 Dashboard & Rumus");
+  dashShortcutBtn.onclick=()=>{ state.view="adminDashboard"; state.formDirty=false; render(); };
   const expBtn=el("button","btn","⬇ Export Excel");
   expBtn.onclick=exportExcel;
-  right.append(sel,expBtn);
+  right.append(sel,dashShortcutBtn,expBtn);
   if(participants.length){
     const clearAllBtn=el("button","btn-danger text-white rounded-lg px-3.5 py-2.5 text-xs font-semibold","🗑 Bersihkan Semua Data Dummy");
     clearAllBtn.onclick=()=>{
@@ -4234,6 +4572,2350 @@ function renderAddInterviewModal(ctx){
 
   backdrop.appendChild(card);
   return backdrop;
+}
+
+
+/* ============================================================================
+   v7: DASHBOARD ANALISIS, IMPORT FULL DATA, STATISTIKA & RUMUS VISUAL
+   ============================================================================ */
+
+/* -------- Floating SVG Tooltip -------- */
+(function initDashTooltip(){
+  if(document.getElementById("dash-tooltip")) return;
+  const tip=document.createElement("div");
+  tip.id="dash-tooltip";
+  tip.className="dash-tooltip";
+  document.body.appendChild(tip);
+  document.addEventListener("mousemove",(e)=>{
+    const trg=e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
+    if(!trg){ tip.classList.remove("show"); return; }
+    tip.innerHTML=trg.getAttribute("data-tip")||"";
+    tip.classList.add("show");
+    const pad=14;
+    let x=e.clientX+pad, y=e.clientY+pad;
+    const rect=tip.getBoundingClientRect();
+    if(x+rect.width>window.innerWidth-10) x=Math.max(10, e.clientX-rect.width-pad);
+    if(y+rect.height>window.innerHeight-10) y=Math.max(10, e.clientY-rect.height-pad);
+    tip.style.left=x+"px";
+    tip.style.top=y+"px";
+  });
+  document.addEventListener("scroll",()=>{ tip.classList.remove("show"); },true);
+})();
+
+/* -------- Pure-JS Statistical Math Engine (verified against scipy.stats) -------- */
+function statLnGamma(z){
+  const p=[
+    676.5203681218851, -1259.1392167224028, 771.32342877765313,
+    -176.61502916214059, 12.507343278686905, -0.13857109526572012,
+    9.9843695780195716e-6, 1.5056327351493116e-7
+  ];
+  if(z<0.5) return Math.log(Math.PI/Math.sin(Math.PI*z)) - statLnGamma(1-z);
+  z-=1;
+  let x=0.99999999999980993;
+  for(let i=0;i<p.length;i++) x+=p[i]/(z+i+1);
+  const t=z+p.length-0.5;
+  return 0.5*Math.log(2*Math.PI) + (z+0.5)*Math.log(t) - t + Math.log(x);
+}
+
+function statBetaCf(a,b,x){
+  const maxIter=200, eps=3e-12, fpmin=1e-300;
+  const qab=a+b, qap=a+1, qam=a-1;
+  let c=1, d=1-qab*x/qap;
+  if(Math.abs(d)<fpmin) d=fpmin;
+  d=1/d;
+  let h=d;
+  for(let m=1;m<=maxIter;m++){
+    const m2=2*m;
+    let aa=m*(b-m)*x/((qam+m2)*(a+m2));
+    d=1+aa*d; if(Math.abs(d)<fpmin) d=fpmin;
+    c=1+aa/c; if(Math.abs(c)<fpmin) c=fpmin;
+    d=1/d; h*=d*c;
+    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));
+    d=1+aa*d; if(Math.abs(d)<fpmin) d=fpmin;
+    c=1+aa/c; if(Math.abs(c)<fpmin) c=fpmin;
+    d=1/d;
+    const del=d*c;
+    h*=del;
+    if(Math.abs(del-1)<eps) break;
+  }
+  return h;
+}
+
+function statRegBeta(x,a,b){
+  if(x<=0) return 0;
+  if(x>=1) return 1;
+  const bt=Math.exp(statLnGamma(a+b)-statLnGamma(a)-statLnGamma(b)+a*Math.log(x)+b*Math.log(1-x));
+  if(x<(a+1)/(a+b+2)) return bt*statBetaCf(a,b,x)/a;
+  return 1 - bt*statBetaCf(b,a,1-x)/b;
+}
+
+function studentTPdf(t,df){
+  if(!df || df<=0) return 0;
+  const c=Math.exp(statLnGamma((df+1)/2)-statLnGamma(df/2)) / Math.sqrt(df*Math.PI);
+  return c*Math.pow(1+(t*t)/df, -(df+1)/2);
+}
+
+function studentTTwoTailedP(t,df){
+  if(df<=0 || isNaN(t)) return null;
+  if(!isFinite(t)) return 0;
+  const x=df/(df+t*t);
+  return Math.max(0, Math.min(1, statRegBeta(x, df/2, 0.5)));
+}
+
+function studentTCritical95(df){
+  if(!df || df<=0) return null;
+  let lo=0, hi=Math.max(15, df===1?200:25);
+  while(studentTTwoTailedP(hi,df)>0.05 && hi<1e6) hi*=2;
+  for(let i=0;i<70;i++){
+    const mid=(lo+hi)/2;
+    if(studentTTwoTailedP(mid,df)>0.05) lo=mid;
+    else hi=mid;
+  }
+  return (lo+hi)/2;
+}
+
+function statErf(x){
+  const sign=x<0?-1:1;
+  x=Math.abs(x);
+  const t=1/(1+0.3275911*x);
+  const a1=0.254829592, a2=-0.284496736, a3=1.421413741, a4=-1.453152027, a5=1.061405429;
+  const y=1-((((a5*t+a4)*t+a3)*t+a2)*t+a1)*t*Math.exp(-x*x);
+  return sign*y;
+}
+function normalCdf(z){ return 0.5*(1+statErf(z/Math.SQRT2)); }
+function normalPdf(z){ return Math.exp(-0.5*z*z)/Math.sqrt(2*Math.PI); }
+
+function statMean(arr){ return arr.length ? arr.reduce((a,b)=>a+b,0)/arr.length : null; }
+function statVariance(arr){
+  if(arr.length<2) return null;
+  const m=statMean(arr);
+  return arr.reduce((s,v)=>s+Math.pow(v-m,2),0)/(arr.length-1);
+}
+function statStd(arr){ const v=statVariance(arr); return v===null?null:Math.sqrt(v); }
+function statQuantile(sorted, q){
+  if(!sorted.length) return null;
+  if(sorted.length===1) return sorted[0];
+  const pos=(sorted.length-1)*q;
+  const lo=Math.floor(pos), hi=Math.ceil(pos);
+  const frac=pos-lo;
+  return sorted[lo]*(1-frac) + sorted[hi]*frac;
+}
+function statGeoMean(arr){
+  const pos=arr.filter(v=>v>0);
+  if(!pos.length) return null;
+  return Math.exp(pos.reduce((s,v)=>s+Math.log(v),0)/pos.length);
+}
+
+function statDescriptive(rawArr){
+  const arr=rawArr.filter(v=>v!==null && v!==undefined && !isNaN(Number(v))).map(Number);
+  const n=arr.length;
+  if(!n) return {n:0,values:[],mean:null,geoMean:null,variance:null,sd:null,se:null,median:null,q1:null,q3:null,iqr:null,min:null,max:null,range:null,tCrit95:null,ciLow:null,ciHigh:null};
+  const sorted=[...arr].sort((a,b)=>a-b);
+  const mean=statMean(arr);
+  const variance=statVariance(arr);
+  const sd=variance===null?null:Math.sqrt(variance);
+  const se=sd===null?null:sd/Math.sqrt(n);
+  const q1=statQuantile(sorted,0.25);
+  const median=statQuantile(sorted,0.5);
+  const q3=statQuantile(sorted,0.75);
+  const tCrit95=n>=2?studentTCritical95(n-1):null;
+  const ciLow=(se!==null && tCrit95!==null)?mean-tCrit95*se:null;
+  const ciHigh=(se!==null && tCrit95!==null)?mean+tCrit95*se:null;
+  return {
+    n, values:arr, sorted, mean, geoMean:statGeoMean(arr), variance, sd, se,
+    median, q1, q3, iqr:(q3!==null && q1!==null)?q3-q1:null,
+    min:sorted[0], max:sorted[n-1], range:sorted[n-1]-sorted[0],
+    tCrit95, ciLow, ciHigh
+  };
+}
+
+function statCohenLabel(d){
+  if(d===null || isNaN(d)) return "-";
+  const ad=Math.abs(d);
+  if(ad<0.2) return "Sangat Kecil / Diabaikan";
+  if(ad<0.5) return "Kecil (Small)";
+  if(ad<0.8) return "Sedang (Medium)";
+  return "Besar (Large)";
+}
+
+function statWilcoxonSignedRank(diffs){
+  const nz=diffs.filter(d=>Math.abs(d)>1e-12);
+  const n=nz.length;
+  if(n<1) return {nNonZero:0,wPlus:0,wMinus:0,W:0,z:null,pApprox:null,tieCount:0,note:"Semua selisih = 0"};
+  const ranked=nz.map(d=>({d,abs:Math.abs(d),sign:d>0?1:-1})).sort((a,b)=>a.abs-b.abs);
+  let i=0, tieSum=0, tieGroups=0;
+  while(i<ranked.length){
+    let j=i;
+    while(j<ranked.length && Math.abs(ranked[j].abs-ranked[i].abs)<1e-12) j++;
+    const avgRank=(i+1+j)/2;
+    const t=j-i;
+    if(t>1){ tieGroups++; tieSum += t*t*t - t; }
+    for(let k=i;k<j;k++) ranked[k].rank=avgRank;
+    i=j;
+  }
+  const wPlus=ranked.filter(r=>r.sign>0).reduce((s,r)=>s+r.rank,0);
+  const wMinus=ranked.filter(r=>r.sign<0).reduce((s,r)=>s+r.rank,0);
+  const W=Math.min(wPlus,wMinus);
+  const mu=n*(n+1)/4;
+  const varW=(n*(n+1)*(2*n+1)-tieSum/2)/24;
+  if(varW<=0) return {nNonZero:n,wPlus,wMinus,W,z:0,pApprox:1,tieCount:tieGroups,note:"Variansi rank = 0"};
+  // Continuity-corrected normal approximation (matches scipy 'approx')
+  const z=(Math.abs(W-mu)-0.5)/Math.sqrt(varW);
+  const pApprox=Math.max(0,Math.min(1,2*(1-normalCdf(Math.max(0,z)))));
+  // Exact 2-tailed p when n<=12 and no ties
+  let pExact=null;
+  if(n<=12 && tieGroups===0){
+    const totalSubsets=1<<n;
+    let leq=0;
+    for(let mask=0;mask<totalSubsets;mask++){
+      let sum=0;
+      for(let b=0;b<n;b++) if(mask&(1<<b)) sum+=(b+1);
+      if(sum<=W || (n*(n+1)/2-sum)<=W) leq++;
+    }
+    pExact=Math.min(1, leq/totalSubsets);
+  }
+  return {
+    nNonZero:n, wPlus, wMinus, W, z:W<mu?-z:z,
+    pApprox: pExact!==null ? pExact : pApprox,
+    isExact: pExact!==null,
+    tieCount:tieGroups,
+    note: pExact!==null ? "Eksak (2-tailed)" : (n<5 ? "Sampel sangat kecil (n<5)" : "Aproksimasi Normal + tie")
+  };
+}
+
+function statPairedTTest(pairs){
+  // pairs: [{participant, before, after}]
+  const valid=pairs.filter(p=>p.before!==null && p.after!==null && !isNaN(p.before) && !isNaN(p.after));
+  const n=valid.length;
+  if(!n) return {mode:"paired",n:0,pairs:[],canTest:false,note:"Tidak ada partisipan berpasangan (Before & After)."};
+  const enriched=valid.map(p=>({...p, diff:p.after-p.before}));
+  const diffs=enriched.map(p=>p.diff);
+  const bVals=enriched.map(p=>p.before);
+  const aVals=enriched.map(p=>p.after);
+  const meanB=statMean(bVals), meanA=statMean(aVals), meanDiff=statMean(diffs);
+  if(n<2){
+    return {mode:"paired",n,pairs:enriched,meanB,meanA,meanDiff,sdDiff:null,seDiff:null,df:0,tStat:null,tCrit95:null,pValue:null,ciLow:null,ciHigh:null,cohenD:null,effectLabel:"-",significant:null,wilcoxon:statWilcoxonSignedRank(diffs),canTest:false,note:"Butuh minimal n=2 pasangan untuk uji-t."};
+  }
+  const sdDiff=statStd(diffs);
+  const seDiff=sdDiff/Math.sqrt(n);
+  const df=n-1;
+  const tCrit95=studentTCritical95(df);
+  let tStat=null, pValue=null, cohenD=null, note="";
+  if(sdDiff===0){
+    if(Math.abs(meanDiff)<1e-12){ tStat=0; pValue=1; cohenD=0; note="Seluruh selisih = 0 (identik)."; }
+    else { tStat=meanDiff>0?Infinity:-Infinity; pValue=0; cohenD=meanDiff>0?Infinity:-Infinity; note="Seluruh selisih konstan sama persis (s_d = 0)."; }
+  } else {
+    tStat=meanDiff/seDiff;
+    pValue=studentTTwoTailedP(tStat,df);
+    cohenD=meanDiff/sdDiff;
+  }
+  const ciLow=meanDiff-tCrit95*seDiff;
+  const ciHigh=meanDiff+tCrit95*seDiff;
+  const wilcoxon=statWilcoxonSignedRank(diffs);
+  return {
+    mode:"paired", n, pairs:enriched, meanB, meanA, meanDiff, sdDiff, seDiff,
+    df, tStat, tCrit95, pValue, ciLow, ciHigh, cohenD,
+    effectLabel: isFinite(cohenD)?statCohenLabel(cohenD):(Math.abs(meanDiff)>0?"Konstan (∞)":"-"),
+    significant: pValue!==null ? pValue<0.05 : null,
+    wilcoxon, canTest:true, note
+  };
+}
+
+function statWelchTTest(rawB, rawA){
+  const bVals=rawB.filter(v=>v!==null && !isNaN(v)).map(Number);
+  const aVals=rawA.filter(v=>v!==null && !isNaN(v)).map(Number);
+  const nB=bVals.length, nA=aVals.length;
+  if(nB<2 || nA<2){
+    return {mode:"welch",nB,nA,n:Math.min(nB,nA),meanB:statMean(bVals),meanA:statMean(aVals),meanDiff:(nB&&nA)?statMean(aVals)-statMean(bVals):null,canTest:false,note:"Butuh minimal n=2 pada masing-masing kelompok (Before & After)."};
+  }
+  const meanB=statMean(bVals), meanA=statMean(aVals), meanDiff=meanA-meanB;
+  const vB=statVariance(bVals), vA=statVariance(aVals);
+  const se2=(vB/nB)+(vA/nA);
+  const seDiff=Math.sqrt(se2);
+  let tStat=null, df=nB+nA-2, pValue=null, tCrit95=null, ciLow=null, ciHigh=null, cohenD=null, note="";
+  const sp=Math.sqrt(((nB-1)*vB+(nA-1)*vA)/(nB+nA-2));
+  if(se2===0){
+    tStat=Math.abs(meanDiff)<1e-12?0:(meanDiff>0?Infinity:-Infinity);
+    pValue=Math.abs(meanDiff)<1e-12?1:0;
+    cohenD=Math.abs(meanDiff)<1e-12?0:(meanDiff>0?Infinity:-Infinity);
+    note="Variansi kedua kelompok = 0.";
+  } else {
+    tStat=meanDiff/seDiff;
+    const denom=(Math.pow(vB/nB,2)/(nB-1))+(Math.pow(vA/nA,2)/(nA-1));
+    df=denom>0?Math.pow(se2,2)/denom:(nB+nA-2);
+    pValue=studentTTwoTailedP(tStat,df);
+    tCrit95=studentTCritical95(df);
+    ciLow=meanDiff-tCrit95*seDiff;
+    ciHigh=meanDiff+tCrit95*seDiff;
+    cohenD=sp>0?meanDiff/sp:null;
+  }
+  return {
+    mode:"welch", nB, nA, n:`${nB} vs ${nA}`, meanB, meanA, meanDiff,
+    sdDiff:sp, seDiff, df, tStat, tCrit95, pValue, ciLow, ciHigh, cohenD,
+    effectLabel: cohenD!==null&&isFinite(cohenD)?statCohenLabel(cohenD):"-",
+    significant: pValue!==null ? pValue<0.05 : null,
+    wilcoxon:null, canTest:true, note
+  };
+}
+
+function susInterpret(score){
+  if(score===null || isNaN(score)) return {grade:"-",adjective:"-",acceptability:"-",pass:false};
+  const grade=susGrade(score);
+  let adjective="Worst Imaginable";
+  if(score>=84.1) adjective="Best Imaginable";
+  else if(score>=71.4) adjective="Excellent";
+  else if(score>=51.7) adjective="Good / OK";
+  else if(score>=39.1) adjective="Poor";
+  else adjective="Awful";
+  let acceptability="Not Acceptable";
+  if(score>=70) acceptability="Acceptable";
+  else if(score>=50) acceptability="Marginal";
+  return {grade, adjective, acceptability, pass:score>=68};
+}
+
+function fmtNum(v, dec=2){ return (v===null || v===undefined || isNaN(v)) ? "—" : (isFinite(v)?Number(v).toFixed(dec):(v>0?"+∞":"−∞")); }
+function fmtPVal(p){
+  if(p===null || p===undefined || isNaN(p)) return "—";
+  if(p<0.0001) return "< 0.0001";
+  if(p<0.001) return p.toFixed(4);
+  return p.toFixed(4);
+}
+function fmtPctVal(v, dec=1){ return (v===null || v===undefined || isNaN(v)) ? "—" : `${(v*100).toFixed(dec)}%`; }
+function fmtDurSec(s){
+  if(s===null || s===undefined || isNaN(s)) return "—";
+  const neg=s<0;
+  const abs=Math.abs(Math.round(s));
+  const m=Math.floor(abs/60), r=abs%60;
+  return (neg?"−":"")+`${String(m).padStart(2,"0")}:${String(r).padStart(2,"0")}`;
+}
+function normParticipantName(raw){
+  if(!raw) return "Anonim";
+  const s=String(raw).trim().replace(/\s+/g," ");
+  if(!state.dashNormNames) return s;
+  return s.toLowerCase().replace(/(^|[\s_-])([a-z])/g,(m,p,c)=>p+c.toUpperCase());
+}
+
+/* -------- Smart Full-Data Excel/CSV Parsing -------- */
+function dashParseNumber(raw){
+  if(raw===null || raw===undefined || raw==="") return null;
+  if(typeof raw==="number") return isNaN(raw)?null:raw;
+  let s=String(raw).trim();
+  if(!s || s==="-" || s.toLowerCase()==="n/a" || s.toLowerCase()==="na" || s.toLowerCase().includes("dikecualikan")) return null;
+  const isPct=s.endsWith("%");
+  s=s.replace(/%/g,"").trim();
+  // Indonesian comma decimal handling
+  if(s.includes(",") && !s.includes(".")) s=s.replace(",",".");
+  else if(s.includes(",") && s.includes(".")) s=s.replace(/\./g,"").replace(",",".");
+  s=s.replace(/[^\d.\-+eE]/g,"");
+  if(!s) return null;
+  const n=Number(s);
+  if(isNaN(n)) return null;
+  return isPct ? n/100 : n;
+}
+
+function dashParseDurationSec(raw, headerHint=""){
+  if(raw===null || raw===undefined || raw==="") return null;
+  const h=String(headerHint||"").toLowerCase();
+  if(raw instanceof Date && !isNaN(raw.getTime())){
+    return raw.getHours()*3600 + raw.getMinutes()*60 + raw.getSeconds();
+  }
+  if(typeof raw==="number" && !isNaN(raw)){
+    if((h.includes("mm:ss") || h.includes("hh:mm") || h.includes("jam")) && raw>0 && raw<1){
+      return Math.round(raw*86400);
+    }
+    return raw>=0 ? Math.round(raw*10)/10 : null;
+  }
+  const str=String(raw).trim().toLowerCase();
+  if(!str || str==="-" || str==="n/a" || str==="na" || str.includes("dikecualikan") || str.includes("blocked")) return null;
+  if(str.includes(":")){
+    const parts=str.split(":").map(x=>Number(x.replace(",",".")));
+    if(parts.length===2 && parts.every(n=>!isNaN(n))) return Math.round((parts[0]*60+parts[1])*10)/10;
+    if(parts.length===3 && parts.every(n=>!isNaN(n))) return Math.round((parts[0]*3600+parts[1]*60+parts[2])*10)/10;
+  }
+  // e.g. "1m 25s" / "2 menit 10 detik"
+  const mMatch=str.match(/(\d+(?:[.,]\d+)?)\s*(?:m|min|menit)\b/);
+  const sMatch=str.match(/(\d+(?:[.,]\d+)?)\s*(?:s|sec|dtk|detik)\b/);
+  if(mMatch || sMatch){
+    const mins=mMatch?Number(mMatch[1].replace(",",".")):0;
+    const secs=sMatch?Number(sMatch[1].replace(",",".")):0;
+    return Math.round((mins*60+secs)*10)/10;
+  }
+  const n=dashParseNumber(str);
+  return (n!==null && n>=0) ? Math.round(n*10)/10 : null;
+}
+
+function dashParseStatus(rawStatus, rawTsr){
+  const s=String(rawStatus??"").trim().toLowerCase();
+  const t=String(rawTsr??"").trim().toLowerCase();
+  if(s.includes("block") || s.includes("error teknis") || s.includes("rusak") || t==="blocked") return "blocked";
+  if(s==="n/a" || s==="na" || s.includes("tidak ada") || s.includes("not applicable") || s.includes("dikecualikan") || t==="n/a" || t==="na" || t.includes("dikecualikan")) return "na";
+  if(s.includes("partial") || s.includes("sebagian") || s==="0.5" || s==="0,5" || t==="0.5" || t==="0,5" || t==="50%") return "partial";
+  if(s.includes("success") || s.includes("berhasil") || s.includes("lulus") || s==="1" || t==="1" || t==="100%") return "success";
+  if(s.includes("fail") || s.includes("gagal") || s==="0" || t==="0" || t==="0%") return "fail";
+  const tNum=dashParseNumber(rawTsr);
+  if(tNum!==null){
+    if(tNum>=0.99) return "success";
+    if(tNum>=0.4 && tNum<0.99) return "partial";
+    return "fail";
+  }
+  return "fail";
+}
+
+function normalizeHeaderKey(k){ return String(k||"").trim().toLowerCase().replace(/\s+/g," "); }
+
+function parseFullDashboardWorkbook(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=(e)=>{
+      try{
+        const wb=XLSX.read(new Uint8Array(e.target.result),{type:"array",cellDates:true});
+        const results=[];
+        const susAnswers=[];
+        const interview=[];
+        const warnings=[];
+        const sheetSummary=[];
+
+        const skipSheetNames=["petunjuk","panduan","referensi","pemetaan","dashboard","ringkasan","statistik","rumus","uji statistik","perbandingan"];
+        const isMetaSheet=(name)=>{
+          const nl=name.toLowerCase();
+          return skipSheetNames.some(k=>nl.includes(k)) && !nl.includes("hasil");
+        };
+
+        const pickRowVal=(normObj, aliases)=>{
+          for(const a of aliases){
+            if(normObj[a]!==undefined && normObj[a]!==null && String(normObj[a]).trim()!==""){
+              return {val:normObj[a], key:a};
+            }
+          }
+          // partial match fallback
+          const keys=Object.keys(normObj);
+          for(const a of aliases){
+            const fk=keys.find(k=>k.includes(a));
+            if(fk && normObj[fk]!==undefined && normObj[fk]!==null && String(normObj[fk]).trim()!==""){
+              return {val:normObj[fk], key:fk};
+            }
+          }
+          return {val:"", key:""};
+        };
+
+        // Parse each sheet appropriately
+        wb.SheetNames.forEach(sName=>{
+          const sl=sName.toLowerCase();
+          if(isMetaSheet(sName)) return;
+          const ws=wb.Sheets[sName];
+          const rows=XLSX.utils.sheet_to_json(ws,{defval:""});
+          if(!rows.length) return;
+          const headers=Object.keys(rows[0]).map(normalizeHeaderKey);
+
+          // Skip "template import sus" / question-only sheets
+          const isSusQuestionSheet = headers.includes("pernyataan") && headers.includes("arah skor");
+          const isInterviewQuestionSheet = headers.includes("pertanyaan") && !headers.includes("jawaban");
+          const isTestCaseDefSheet = headers.includes("step description") || (headers.includes("expected result") && !headers.includes("status") && !headers.includes("tsr"));
+          if(isSusQuestionSheet || isInterviewQuestionSheet || isTestCaseDefSheet) return;
+
+          // Detect SUS answers sheet
+          const qCols=Object.keys(rows[0]).filter(k=>/^(q|s|item|p|sus)[_\-\s]*0?\d+$/i.test(k.trim()));
+          const hasSusScoreCol=headers.some(h=>h==="skor sus" || h==="sus score" || h==="score sus" || (sl.includes("sus") && (h==="score" || h==="skor")));
+          if((sl.includes("sus") || qCols.length>=5) && (qCols.length>=5 || hasSusScoreCol) && !headers.includes("condition id")){
+            let cnt=0;
+            qCols.sort((a,b)=>naturalCodeCompare(a,b));
+            rows.forEach((row,idx)=>{
+              const norm={}; Object.keys(row).forEach(k=>{ norm[normalizeHeaderKey(k)]=row[k]; });
+              const partRaw=String(pickRowVal(norm,["partisipan","participant","responden","nama","tester","id partisipan"]).val||"").trim();
+              if(!partRaw) return;
+              const protoRaw=String(pickRowVal(norm,["prototype","versi","version","tahap","session"]).val||"").trim() || DEFAULT_BASELINE_NAME;
+              const pic=String(pickRowVal(norm,["pic","moderator"]).val||"").trim();
+              const mode=String(pickRowVal(norm,["mode","mode sesi"]).val||"").trim() || "Moderated";
+              const role=String(pickRowVal(norm,["role","aktor","grup","tipe user","segmen"]).val||"").trim();
+
+              const ansArr=qCols.map(qc=>dashParseNumber(row[qc])).filter(v=>v!==null);
+              let score=dashParseNumber(pickRowVal(norm,["skor sus","sus score","score sus","skor","score"]).val);
+              let finalAns=[];
+              if(qCols.length>=5 && qCols.every(qc=>dashParseNumber(row[qc])!==null)){
+                finalAns=qCols.map(qc=>dashParseNumber(row[qc]));
+                const susItems=finalAns.map((_,qi)=>({reverse:qi%2===1}));
+                const computed=computeSUS(finalAns,susItems);
+                if(score===null) score=computed;
+                else if(Math.abs(score-computed)>0.5) warnings.push(`SUS ${partRaw} (${protoRaw}): nilai Excel ${score} berbeda dari hitung ulang rumus (${computed}). Menggunakan hitung ulang Q1–Q${finalAns.length}.`), score=computed;
+              }
+              if(score===null || isNaN(score)) return;
+              susAnswers.push({
+                id:newId("dsus")+idx,
+                participant:partRaw,
+                prototype:protoRaw,
+                pic, mode, role,
+                answers:finalAns,
+                questionCount:finalAns.length || Number(pickRowVal(norm,["jumlah item","n item"]).val) || 10,
+                score:Math.round(score*10)/10,
+                timestamp:new Date().toISOString()
+              });
+              cnt++;
+            });
+            if(cnt) sheetSummary.push(`SUS: ${cnt} responden (sheet "${sName}")`);
+            return;
+          }
+
+          // Detect Interview answers sheet
+          if((sl.includes("wawancara") || sl.includes("interview")) && headers.some(h=>h.includes("jawaban"))){
+            let cnt=0;
+            rows.forEach((row,idx)=>{
+              const norm={}; Object.keys(row).forEach(k=>{ norm[normalizeHeaderKey(k)]=row[k]; });
+              const ans=String(pickRowVal(norm,["jawaban","answer","respon"]).val||"").trim();
+              const q=String(pickRowVal(norm,["pertanyaan","question"]).val||"").trim();
+              if(!ans && !q) return;
+              interview.push({
+                id:newId("div")+idx,
+                participant:String(pickRowVal(norm,["partisipan","participant","responden","nama"]).val||"Anonim").trim(),
+                prototype:String(pickRowVal(norm,["prototype","versi","version"]).val||"").trim() || "Semua Prototype",
+                wawancaraId:String(pickRowVal(norm,["wawancara id","id","kode"]).val||"").trim(),
+                category:String(pickRowVal(norm,["kategori","category"]).val||"").trim(),
+                question:q, answer:ans,
+                timestamp:new Date().toISOString()
+              });
+              cnt++;
+            });
+            if(cnt) sheetSummary.push(`Wawancara: ${cnt} entri (sheet "${sName}")`);
+            return;
+          }
+
+          // Detect Task Results sheet
+          const looksLikeResult = headers.some(h=>h.includes("condition") || h.includes("tugas") || h==="task" || h.includes("test case")) &&
+                                  headers.some(h=>h.includes("status") || h.includes("tsr") || h.includes("durasi") || h.includes("time on task") || h.includes("seq"));
+          if(looksLikeResult || (wb.SheetNames.length===1 && rows.length)){
+            let cnt=0;
+            rows.forEach((row,idx)=>{
+              const norm={}; Object.keys(row).forEach(k=>{ norm[normalizeHeaderKey(k)]=row[k]; });
+              const condId=String(pickRowVal(norm,["condition id","task id","tc id","kode","id"]).val||"").trim();
+              const title=String(pickRowVal(norm,["condition","condition / tugas","tugas","task","test case","test case title","judul tugas"]).val||"").trim();
+              if(!title && !condId) return;
+              const participant=String(pickRowVal(norm,["partisipan","participant","responden","tester","nama","id partisipan"]).val||"").trim() || `P${String((idx%8)+1).padStart(2,"0")}`;
+              const protoPick=pickRowVal(norm,["prototype","versi","version","tahap"]);
+              const proto=String(protoPick.val||"").trim() || (wb.SheetNames.length>1 ? sName : DEFAULT_BASELINE_NAME);
+              const rawStatus=pickRowVal(norm,["status","hasil","result","status (tsr)"]).val;
+              const rawTsr=pickRowVal(norm,["tsr (0/0.5/1)","tsr","skor tsr","success rate"]).val;
+              const durPick=pickRowVal(norm,["time on task (detik)","durasi (detik)","duration (sec)","duration","durasi","time on task (mm:ss)","time on task","waktu pengerjaan","tot"]);
+              const rawSeq=pickRowVal(norm,["seq (1-7)","seq","skor seq","ease"]).val;
+              const rawErr=pickRowVal(norm,["error count","jumlah error","error","errors","kesalahan"]).val;
+              const notes=String(pickRowVal(norm,["actual result / catatan","catatan","notes","actual result","keterangan"]).val||"").trim();
+              const pic=String(pickRowVal(norm,["pic","moderator"]).val||"").trim();
+              const mode=String(pickRowVal(norm,["mode","mode sesi"]).val||"").trim() || "Moderated";
+              const role=String(pickRowVal(norm,["role","aktor","grup","tipe user","segmen"]).val||"").trim();
+
+              const status=dashParseStatus(rawStatus, rawTsr);
+              const durSec=dashParseDurationSec(durPick.val, durPick.key);
+              const seqParsed=dashParseNumber(rawSeq);
+              const seqVal=(seqParsed!==null && seqParsed>=1 && seqParsed<=7) ? Math.round(seqParsed*10)/10 : null;
+              const errParsed=dashParseNumber(rawErr);
+              const errVal=(errParsed!==null && errParsed>=0) ? Math.round(errParsed) : null;
+
+              results.push({
+                id:newId("dr")+idx,
+                participant,
+                accessCode:String(pickRowVal(norm,["kode akses","access code"]).val||"").trim(),
+                pic, mode, role,
+                recordedBy:"Upload Dashboard",
+                prototype:proto,
+                conditionId:condId || `TC-${String(idx+1).padStart(2,"0")}`,
+                testCaseTitle:title || condId,
+                durationSec:durSec,
+                status,
+                tsr:tsrOf(status),
+                seq:seqVal,
+                errorCount:errVal,
+                notes,
+                timestamp:new Date().toISOString()
+              });
+              cnt++;
+            });
+            if(cnt) sheetSummary.push(`Hasil Testing: ${cnt} baris (sheet "${sName}")`);
+          }
+        });
+
+        if(!results.length && !susAnswers.length){
+          reject(new Error("Tidak ditemukan tabel Hasil Testing atau SUS yang valid. Pastikan ada kolom Condition/Tugas & Status/TSR, atau sheet SUS berisi Q1–Q10 / Skor SUS."));
+          return;
+        }
+        resolve({
+          fileName:file.name,
+          loadedAt:new Date().toISOString(),
+          results, susAnswers, interview,
+          warnings:warnings.slice(0,12),
+          sheetSummary
+        });
+      }catch(err){
+        reject(err);
+      }
+    };
+    reader.onerror=()=>reject(new Error("Gagal membaca file."));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+/* -------- Demo Simulation Dataset (clearly flagged, never modifies live data) -------- */
+function buildDashboardDemoData(){
+  const beforeP="Testing 1 (Website Lama)";
+  const afterP="Redesign Prototype (Figma)";
+  const tasks=[
+    {id:"TC-01", title:"Registrasi & Login Akun", bDur:[42,55,48,60,39,51,44,58,47,53], aDur:[22,26,24,29,21,25,23,28,22,24], bSt:["success","partial","success","fail","success","partial","success","partial","success","success"], aSt:["success","success","success","success","success","success","success","success","success","success"], bSeq:[4,3,5,2,5,3,4,3,5,4], aSeq:[6,6,7,5,7,6,6,6,7,6], bErr:[0,1,0,2,0,1,0,1,0,0], aErr:[0,0,0,0,0,0,0,0,0,0]},
+    {id:"TC-02", title:"Pilih Cabang & Cek Stok", bDur:[null,null,null,null,null,null,null,null,null,null], aDur:[18,21,20,24,19,22,17,23,19,20], bSt:["na","na","na","na","na","na","na","na","na","na"], aSt:["success","success","success","partial","success","success","success","success","success","success"], bSeq:[null,null,null,null,null,null,null,null,null,null], aSeq:[6,6,6,5,7,6,7,6,6,7], bErr:[null,null,null,null,null,null,null,null,null,null], aErr:[0,0,0,1,0,0,0,0,0,0]},
+    {id:"TC-03", title:"Cari & Filter Katalog Kue Reguler", bDur:[65,78,72,95,60,84,68,90,74,80], aDur:[28,33,31,38,26,34,29,35,30,32], bSt:["partial","partial","success","fail","success","partial","partial","fail","success","partial"], aSt:["success","success","success","success","success","partial","success","success","success","success"], bSeq:[3,3,4,2,4,3,3,2,4,3], aSeq:[6,6,7,5,7,5,6,6,6,6], bErr:[1,1,0,2,0,1,1,2,0,1], aErr:[0,0,0,0,0,1,0,0,0,0]},
+    {id:"TC-04", title:"Pemesanan Custom Cake", bDur:[null,null,null,null,null,null,null,null,null,null], aDur:[54,68,61,76,52,65,58,72,56,63], bSt:["blocked","blocked","blocked","blocked","blocked","blocked","blocked","blocked","blocked","blocked"], aSt:["success","partial","success","partial","success","success","success","partial","success","success"], bSeq:[null,null,null,null,null,null,null,null,null,null], aSeq:[6,5,6,5,7,6,6,5,6,6], bErr:[null,null,null,null,null,null,null,null,null,null], aErr:[0,1,0,1,0,0,0,1,0,0]},
+    {id:"TC-05", title:"Tambah ke Keranjang & Ubah Jumlah", bDur:[50,62,55,70,48,59,53,66,57,61], aDur:[20,25,22,27,18,24,21,26,22,23], bSt:["success","partial","success","partial","success","partial","success","fail","success","partial"], aSt:["success","success","success","success","success","success","success","success","success","success"], bSeq:[4,3,4,3,5,3,4,2,4,3], aSeq:[7,6,7,6,7,6,6,6,7,6], bErr:[0,1,0,1,0,1,0,2,0,1], aErr:[0,0,0,0,0,0,0,0,0,0]},
+    {id:"TC-06", title:"Checkout & Pilih Pengiriman", bDur:[110,135,124,152,104,129,115,146,118,131], aDur:[48,58,52,64,45,55,50,61,49,54], bSt:["fail","partial","partial","fail","partial","fail","partial","fail","partial","fail"], aSt:["success","success","success","partial","success","success","success","partial","success","success"], bSeq:[2,2,3,1,3,2,3,1,3,2], aSeq:[6,6,6,5,7,6,6,5,6,6], bErr:[2,1,1,3,1,2,1,3,1,2], aErr:[0,0,0,1,0,0,0,1,0,0]},
+    {id:"TC-07", title:"Pembayaran & Konfirmasi Pesanan", bDur:[88,105,94,120,82,101,91,114,96,108], aDur:[36,44,40,49,33,42,38,46,37,41], bSt:["partial","fail","partial","fail","success","fail","partial","fail","partial","partial"], aSt:["success","success","success","success","success","success","partial","success","success","success"], bSeq:[3,2,3,2,4,2,3,2,3,3], aSeq:[6,6,7,6,7,6,5,6,6,6], bErr:[1,2,1,2,0,2,1,2,1,1], aErr:[0,0,0,0,0,0,1,0,0,0]}
+  ];
+  const results=[];
+  const now=new Date().toISOString();
+  for(let p=0;p<10;p++){
+    const pName=`P${String(p+1).padStart(2,"0")}`;
+    tasks.forEach((t,ti)=>{
+      const bs=t.bSt[p];
+      results.push({id:`demo_b_${p}_${ti}`,participant:pName,role:"Customer",mode:"Moderated",pic:"Azizah",prototype:beforeP,conditionId:t.id,testCaseTitle:t.title,status:bs,tsr:tsrOf(bs),durationSec:t.bDur[p],seq:t.bSeq[p],errorCount:t.bErr[p],notes:bs==="na"?"Fitur tidak tersedia di website lama":(bs==="blocked"?"Error teknis pada formulir website lama":""),timestamp:now});
+      const as=t.aSt[p];
+      results.push({id:`demo_a_${p}_${ti}`,participant:pName,role:"Customer",mode:"Moderated",pic:"Azizah",prototype:afterP,conditionId:t.id,testCaseTitle:t.title,status:as,tsr:tsrOf(as),durationSec:t.aDur[p],seq:t.aSeq[p],errorCount:t.aErr[p],notes:"",timestamp:now});
+    });
+  }
+  // 2 Admin participants (After-only — demonstrates unpaired handling)
+  ["ADM01","ADM02"].forEach((adm,ai)=>{
+    [{id:"AD-01",title:"Kelola Pesanan & Status Produksi",d:34+ai*5,s:"success",q:6},{id:"AD-02",title:"Update Stok & Harga Cabang",d:29+ai*4,s:"success",q:7}].forEach((t,ti)=>{
+      results.push({id:`demo_adm_${ai}_${ti}`,participant:adm,role:"Admin",mode:"Moderated",pic:"Azizah",prototype:afterP,conditionId:t.id,testCaseTitle:t.title,status:t.s,tsr:tsrOf(t.s),durationSec:t.d,seq:t.q,errorCount:0,notes:"Hanya tersedia pada sisi Admin Redesign",timestamp:now});
+    });
+  });
+
+  const bSusRaw=[
+    [3,3,3,3,3,3,3,3,3,3],
+    [2,3,2,4,3,3,3,4,2,3],
+    [3,2,3,2,4,2,3,3,3,2],
+    [2,3,3,4,2,3,2,3,2,4],
+    [3,3,4,3,3,2,3,3,3,2],
+    [3,4,2,3,3,3,3,4,3,3],
+    [4,2,3,3,3,2,4,2,3,2],
+    [2,4,2,4,2,4,2,4,2,4],
+    [3,2,3,3,4,3,3,2,3,3],
+    [2,3,3,3,3,3,3,3,3,3]
+  ];
+  const aSusRaw=[
+    [4,1,4,2,4,1,5,2,4,1],
+    [4,2,4,2,4,2,4,2,4,2],
+    [5,1,5,2,4,1,5,1,4,1],
+    [4,2,4,2,4,2,4,2,3,2],
+    [5,1,4,1,5,2,4,1,5,1],
+    [4,2,4,1,4,2,4,2,4,2],
+    [5,1,5,1,5,1,5,2,4,1],
+    [4,2,4,2,3,2,4,2,4,2],
+    [4,1,4,2,4,1,5,1,4,2],
+    [4,2,4,2,4,2,4,2,4,1]
+  ];
+  const susAnswers=[];
+  for(let p=0;p<10;p++){
+    const pName=`P${String(p+1).padStart(2,"0")}`;
+    const bScore=computeSUS(bSusRaw[p],DEFAULT_SUS_ITEMS);
+    const aScore=computeSUS(aSusRaw[p],DEFAULT_SUS_ITEMS);
+    susAnswers.push({id:`dsus_b_${p}`,participant:pName,role:"Customer",mode:"Moderated",pic:"Azizah",prototype:beforeP,answers:bSusRaw[p],questionCount:10,score:bScore,timestamp:now});
+    susAnswers.push({id:`dsus_a_${p}`,participant:pName,role:"Customer",mode:"Moderated",pic:"Azizah",prototype:afterP,answers:aSusRaw[p],questionCount:10,score:aScore,timestamp:now});
+  }
+  ["ADM01","ADM02"].forEach((adm,ai)=>{
+    const raw=ai===0?[4,2,5,1,4,2,4,1,4,1]:[5,2,4,2,4,1,5,2,4,2];
+    susAnswers.push({id:`dsus_adm_${ai}`,participant:adm,role:"Admin",mode:"Moderated",pic:"Azizah",prototype:afterP,answers:raw,questionCount:10,score:computeSUS(raw,DEFAULT_SUS_ITEMS),timestamp:now});
+  });
+
+  return {
+    fileName:"Contoh Data Simulasi D'Cika (10 Customer Paired + 2 Admin After-only)",
+    loadedAt:now,
+    results, susAnswers, interview:[],
+    warnings:["Ini adalah DATA SIMULASI untuk demo tampilan Dashboard & Rumus. Upload file Excel asli kamu untuk menghitung data skripsi."],
+    sheetSummary:[`Hasil Testing: ${results.length} baris`,`SUS: ${susAnswers.length} responden (Q1–Q10)`]
+  };
+}
+
+/* -------- Template Download (Round-trip Compatible!) -------- */
+async function downloadFullDashboardTemplate(){
+  const guideRows=[
+    {"Bagian":"Tujuan File","Keterangan":"Template lengkap untuk upload ke Dashboard Analisis & Rumus Visual (testing_dcika v7)."},
+    {"Bagian":"Sheet: Hasil Testing","Keterangan":"Isi hasil tiap tugas per partisipan & prototype. Status yang dikenali: Success (1), Partial Success (0.5), Fail (0), Blocked (error teknis / dikecualikan), N/A (tidak ada fitur / dikecualikan)."},
+    {"Bagian":"Pengecualian Otomatis","Keterangan":"Saat status = Blocked atau N/A, nilai TSR, Durasi (Time on Task), dan SEQ otomatis dikecualikan dari rata-rata & uji statistik."},
+    {"Bagian":"Sheet: SUS","Keterangan":"Isi skor mentah Q1–Q10 skala 1–5 (1 = Sangat Tidak Setuju, 5 = Sangat Setuju). Rumus Brooke (1996) otomatis menghitung ulang skor 0–100 (ganjil: v-1, genap: 5-v, × 2.5)."},
+    {"Bagian":"Sheet: Wawancara","Keterangan":"Opsional. Ringkasan kualitatif jumlah & kategori jawaban wawancara."},
+    {"Bagian":"Kompatibilitas Export","Keterangan":"File hasil Export Excel dari tab 'Hasil & Export' (hasil_usability_testing.xlsx) bisa langsung di-upload ulang ke Dashboard!"}
+  ];
+  const sampleResults=[
+    {"Prototype":"Testing 1 (Website Lama)","Condition ID":"TC-01","Condition":"Registrasi & Login Akun","Partisipan":"P01","Role":"Customer","Mode":"Moderated","Status":"Partial Success","TSR (0/0.5/1)":0.5,"Time on Task (detik)":52,"SEQ (1-7)":4,"Error Count":1,"Actual Result / Catatan":"Sempat bingung mencari tombol login"},
+    {"Prototype":"Testing 1 (Website Lama)","Condition ID":"TC-02","Condition":"Pemesanan Custom Cake","Partisipan":"P01","Role":"Customer","Mode":"Moderated","Status":"Blocked","TSR (0/0.5/1)":"N/A","Time on Task (detik)":"","SEQ (1-7)":"","Error Count":"","Actual Result / Catatan":"Form error teknis di website lama"},
+    {"Prototype":"Testing 1 (Website Lama)","Condition ID":"TC-01","Condition":"Registrasi & Login Akun","Partisipan":"P02","Role":"Customer","Mode":"Moderated","Status":"Success","TSR (0/0.5/1)":1,"Time on Task (detik)":44,"SEQ (1-7)":5,"Error Count":0,"Actual Result / Catatan":""},
+    {"Prototype":"Testing 1 (Website Lama)","Condition ID":"TC-02","Condition":"Pemesanan Custom Cake","Partisipan":"P02","Role":"Customer","Mode":"Moderated","Status":"N/A","TSR (0/0.5/1)":"N/A","Time on Task (detik)":"","SEQ (1-7)":"","Error Count":"","Actual Result / Catatan":"Fitur belum tersedia"},
+    {"Prototype":"Redesign Prototype (Figma)","Condition ID":"TC-01","Condition":"Registrasi & Login Akun","Partisipan":"P01","Role":"Customer","Mode":"Moderated","Status":"Success","TSR (0/0.5/1)":1,"Time on Task (detik)":24,"SEQ (1-7)":6,"Error Count":0,"Actual Result / Catatan":"Alur jelas"},
+    {"Prototype":"Redesign Prototype (Figma)","Condition ID":"TC-02","Condition":"Pemesanan Custom Cake","Partisipan":"P01","Role":"Customer","Mode":"Moderated","Status":"Success","TSR (0/0.5/1)":1,"Time on Task (detik)":56,"SEQ (1-7)":6,"Error Count":0,"Actual Result / Catatan":""},
+    {"Prototype":"Redesign Prototype (Figma)","Condition ID":"TC-01","Condition":"Registrasi & Login Akun","Partisipan":"P02","Role":"Customer","Mode":"Moderated","Status":"Success","TSR (0/0.5/1)":1,"Time on Task (detik)":22,"SEQ (1-7)":7,"Error Count":0,"Actual Result / Catatan":""},
+    {"Prototype":"Redesign Prototype (Figma)","Condition ID":"TC-02","Condition":"Pemesanan Custom Cake","Partisipan":"P02","Role":"Customer","Mode":"Moderated","Status":"Partial Success","TSR (0/0.5/1)":0.5,"Time on Task (detik)":68,"SEQ (1-7)":5,"Error Count":1,"Actual Result / Catatan":"Perlu kejelasan ukuran kue"}
+  ];
+  const sampleSus=[
+    {"Prototype":"Testing 1 (Website Lama)","Partisipan":"P01","Role":"Customer","Mode":"Moderated","Q1":3,"Q2":3,"Q3":3,"Q4":3,"Q5":3,"Q6":3,"Q7":3,"Q8":3,"Q9":3,"Q10":3,"Skor SUS":50},
+    {"Prototype":"Testing 1 (Website Lama)","Partisipan":"P02","Role":"Customer","Mode":"Moderated","Q1":3,"Q2":2,"Q3":3,"Q4":3,"Q5":4,"Q6":2,"Q7":3,"Q8":3,"Q9":3,"Q10":2,"Skor SUS":60},
+    {"Prototype":"Redesign Prototype (Figma)","Partisipan":"P01","Role":"Customer","Mode":"Moderated","Q1":4,"Q2":2,"Q3":4,"Q4":2,"Q5":4,"Q6":2,"Q7":4,"Q8":2,"Q9":4,"Q10":1,"Skor SUS":77.5},
+    {"Prototype":"Redesign Prototype (Figma)","Partisipan":"P02","Role":"Customer","Mode":"Moderated","Q1":5,"Q2":1,"Q3":4,"Q4":2,"Q5":5,"Q6":1,"Q7":5,"Q8":1,"Q9":4,"Q10":1,"Skor SUS":92.5}
+  ];
+  const sampleIv=[
+    {"Prototype":"Redesign Prototype (Figma)","Wawancara ID":"WC-01","Partisipan":"P01","Kategori":"Kemudahan Navigasi","Pertanyaan":"Apa yang paling membantu di desain baru?","Jawaban":"Menu custom cake jauh lebih mudah ditemukan."}
+  ];
+  const wb=XLSX.utils.book_new();
+  const addSh=(rows,name,widths)=>{
+    const ws=XLSX.utils.json_to_sheet(rows);
+    ws["!cols"]=widths.map(w=>({wch:w}));
+    XLSX.utils.book_append_sheet(wb,ws,name);
+  };
+  addSh(guideRows,"Petunjuk",[24,90]);
+  addSh(sampleResults,"Hasil Testing",[26,12,28,12,10,12,15,13,18,10,11,34]);
+  addSh(sampleSus,"SUS",[26,12,10,12,5,5,5,5,5,5,5,5,5,5,10]);
+  addSh(sampleIv,"Wawancara",[26,13,12,22,40,48]);
+  const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  try{
+    if(downloads) await downloads.save({filename:"template_data_full_dashboard_dcika.xlsx",data:blob});
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="template_data_full_dashboard_dcika.xlsx"; a.click(); }
+  }catch(e){ alert("Gagal mengunduh template."); }
+}
+
+/* -------- Assemble Active Dashboard Context -------- */
+function getDashboardRawSource(){
+  if(state.dashSource==="upload" && state.dashUpload) return {source:"upload", label:state.dashUpload.fileName, ...state.dashUpload};
+  if(state.dashSource==="demo") return {source:"demo", ...buildDashboardDemoData()};
+  return {
+    source:"live",
+    label:"Data Aplikasi Aktif (Firestore / LocalStorage)",
+    results:state.results,
+    susAnswers:state.susAnswers,
+    interview:state.interview,
+    warnings:[],
+    sheetSummary:[]
+  };
+}
+
+function buildDashboardContext(){
+  const raw=getDashboardRawSource();
+  // Audit name inconsistencies & excluded durations BEFORE cleaning
+  const nameVariantsMap=new Map();
+  let exclWithDurOrSeq=0;
+  (raw.results||[]).forEach(r=>{
+    const rawN=String(r.participant||"").trim();
+    const key=rawN.toLowerCase().replace(/\s+/g," ");
+    if(!nameVariantsMap.has(key)) nameVariantsMap.set(key,new Set());
+    nameVariantsMap.get(key).add(rawN);
+    if(isExcludedStatus(r.status) && ((r.durationSec!=null && r.durationSec!=="") || (r.seq!=null && r.seq!==""))){
+      exclWithDurOrSeq++;
+    }
+  });
+  const dupNames=[...nameVariantsMap.values()].filter(s=>s.size>1).map(s=>[...s]);
+
+  // Normalize rows safely (never mutate source)
+  const cleanResult=(r)=>{
+    const excl=isExcludedStatus(r.status);
+    const forceClear=state.dashEnforceCleanExcl && excl;
+    return {
+      ...r,
+      participant:normParticipantName(r.participant),
+      prototype:(r.prototype||"Tanpa Label Prototype").trim(),
+      mode:(r.mode||"Moderated").trim(),
+      role:(r.role||"").trim(),
+      conditionId:(r.conditionId||"-").trim(),
+      testCaseTitle:(r.testCaseTitle||r.conditionId||"-").trim(),
+      tsr: excl ? null : effectiveTsr(r),
+      durationSec: forceClear ? null : (r.durationSec!=null && r.durationSec!=="" && !isNaN(Number(r.durationSec)) ? Number(r.durationSec) : null),
+      seq: forceClear ? null : (r.seq!=null && r.seq!=="" && !isNaN(Number(r.seq)) && Number(r.seq)>0 ? Number(r.seq) : null),
+      errorCount: (r.errorCount!=null && r.errorCount!=="" && !isNaN(Number(r.errorCount))) ? Number(r.errorCount) : null
+    };
+  };
+  const cleanSus=(s)=>({
+    ...s,
+    participant:normParticipantName(s.participant),
+    prototype:(s.prototype||"Tanpa Label Prototype").trim(),
+    mode:(s.mode||"Moderated").trim(),
+    role:(s.role||"").trim(),
+    score:Number(s.score)
+  });
+
+  const allRes=(raw.results||[]).map(cleanResult);
+  const allSus=(raw.susAnswers||[]).map(cleanSus).filter(s=>!isNaN(s.score));
+  const allIv=raw.interview||[];
+
+  const modes=[...new Set([...allRes.map(r=>r.mode),...allSus.map(s=>s.mode)].filter(Boolean))];
+  const roles=[...new Set([...allRes.map(r=>r.role),...allSus.map(s=>s.role)].filter(Boolean))];
+
+  if(state.dashModeFilter!=="__all__" && !modes.includes(state.dashModeFilter)) state.dashModeFilter="__all__";
+  if(state.dashRoleFilter!=="__all__" && !roles.includes(state.dashRoleFilter)) state.dashRoleFilter="__all__";
+
+  const passFilter=(r)=>{
+    if(state.dashModeFilter!=="__all__" && r.mode!==state.dashModeFilter) return false;
+    if(state.dashRoleFilter!=="__all__" && r.role!==state.dashRoleFilter) return false;
+    return true;
+  };
+  const res=allRes.filter(passFilter);
+  const sus=allSus.filter(passFilter);
+  const prototypes=[...new Set([...res.map(r=>r.prototype),...sus.map(s=>s.prototype)].filter(Boolean))];
+
+  const baselineCand=prototypes.find(p=>/testing\s*1|lama|before|baseline/i.test(p)) || prototypes[0] || null;
+  const afterCand=prototypes.find(p=>p!==baselineCand) || baselineCand;
+  if(!state.dashBefore || !prototypes.includes(state.dashBefore)) state.dashBefore=baselineCand;
+  if(!state.dashAfter || !prototypes.includes(state.dashAfter) || (prototypes.length>1 && state.dashAfter===state.dashBefore)) state.dashAfter=afterCand;
+
+  const isMulti=prototypes.length>1 && state.dashBefore && state.dashAfter && state.dashBefore!==state.dashAfter;
+  const bRes=isMulti ? res.filter(r=>r.prototype===state.dashBefore) : res;
+  const aRes=isMulti ? res.filter(r=>r.prototype===state.dashAfter) : [];
+  const bSus=isMulti ? sus.filter(s=>s.prototype===state.dashBefore) : sus;
+  const aSus=isMulti ? sus.filter(s=>s.prototype===state.dashAfter) : [];
+
+  const summarizeRows=(rows, susList)=>{
+    const success=rows.filter(r=>r.status==="success").length;
+    const partial=rows.filter(r=>r.status==="partial").length;
+    const fail=rows.filter(r=>r.status==="fail").length;
+    const blocked=rows.filter(r=>r.status==="blocked").length;
+    const na=rows.filter(r=>r.status==="na").length;
+    const tsrVals=rows.filter(r=>r.tsr!==null).map(r=>r.tsr);
+    const durVals=rows.filter(r=>!isExcludedStatus(r.status) && r.durationSec!==null).map(r=>r.durationSec);
+    const seqVals=rows.filter(r=>!isExcludedStatus(r.status) && r.seq!==null).map(r=>r.seq);
+    const errVals=rows.filter(r=>!isExcludedStatus(r.status) && r.errorCount!==null).map(r=>r.errorCount);
+    const susVals=susList.map(s=>s.score);
+
+    const tsrSum=tsrVals.reduce((a,b)=>a+b,0);
+    const tsrStats=statDescriptive(tsrVals);
+    const durStats=statDescriptive(durVals);
+    const seqStats=statDescriptive(seqVals);
+    const susStats=statDescriptive(susVals);
+    const errSum=errVals.length?errVals.reduce((a,b)=>a+b,0):null;
+    const errMean=errVals.length?errSum/errVals.length:null;
+
+    // SUS item-level averages (when raw answers exist)
+    const maxItems=susList.reduce((mx,s)=>Math.max(mx, Array.isArray(s.answers)?s.answers.length:0),0);
+    const susItems=[];
+    for(let i=0;i<maxItems;i++){
+      const rawArr=susList.filter(s=>Array.isArray(s.answers) && s.answers[i]!=null && !isNaN(Number(s.answers[i]))).map(s=>Number(s.answers[i]));
+      const reverse=(i%2===1);
+      const contribArr=rawArr.map(v=>reverse?(5-v):(v-1));
+      susItems.push({idx:i,code:`Q${i+1}`,reverse,n:rawArr.length,rawMean:statMean(rawArr),contribMean:statMean(contribArr)});
+    }
+    return {
+      total:rows.length, valid:tsrVals.length, success, partial, fail, blocked, na,
+      excluded:blocked+na,
+      fullSuccessRate:tsrVals.length?success/tsrVals.length:null,
+      tsrSum, tsrStats, durStats, seqStats, susStats,
+      hasErrors:errVals.length>0, errSum, errMean, errCountN:errVals.length,
+      susList, susItems
+    };
+  };
+
+  const bSum=summarizeRows(bRes,bSus);
+  const aSum=summarizeRows(aRes,aSus);
+
+  // Per-task comparison
+  const taskMap=new Map();
+  const taskKey=(r)=>{
+    const c=(r.conditionId||"").toUpperCase();
+    return (c && c!=="-") ? c : r.testCaseTitle.toLowerCase();
+  };
+  bRes.forEach(r=>{
+    const k=taskKey(r);
+    if(!taskMap.has(k)) taskMap.set(k,{key:k,conditionId:r.conditionId,title:r.testCaseTitle,b:[],a:[]});
+    taskMap.get(k).b.push(r);
+  });
+  aRes.forEach(r=>{
+    const k=taskKey(r);
+    if(!taskMap.has(k)) taskMap.set(k,{key:k,conditionId:r.conditionId,title:r.testCaseTitle,b:[],a:[]});
+    const entry=taskMap.get(k);
+    if((!entry.title || entry.title==="-") && r.testCaseTitle) entry.title=r.testCaseTitle;
+    entry.a.push(r);
+  });
+  const taskComparisons=[...taskMap.values()].sort((x,y)=>naturalCodeCompare(x.conditionId,y.conditionId)).map(t=>{
+    const bm=summarizeRows(t.b,[]);
+    const am=summarizeRows(t.a,[]);
+    let note="Identik (Before–After)";
+    if(!t.b.length && t.a.length) note="Fitur Baru (After only)";
+    else if(t.b.length && !t.a.length) note="Hanya Baseline (Before)";
+    else if(bm.valid===0 && bm.na>0) note="N/A di Versi Lama";
+    else if(bm.valid===0 && bm.blocked>0) note="Blocked di Versi Lama";
+    return {conditionId:t.conditionId, title:t.title, bm, am, note};
+  });
+
+  // Per-participant summary & pairing
+  const allParts=[...new Set([...res.map(r=>r.participant),...sus.map(s=>s.participant)])].sort(naturalCodeCompare);
+  const partMap=allParts.map(p=>{
+    const pb=bRes.filter(r=>r.participant===p);
+    const pa=aRes.filter(r=>r.participant===p);
+    const sb=bSus.filter(s=>s.participant===p);
+    const sa=aSus.filter(s=>s.participant===p);
+    const role=(pa[0]?.role||pb[0]?.role||sa[0]?.role||sb[0]?.role||"-");
+    const bm=summarizeRows(pb,sb);
+    const am=summarizeRows(pa,sa);
+    const hasB=pb.length>0 || sb.length>0;
+    const hasA=pa.length>0 || sa.length>0;
+    const pairStatus=isMulti ? (hasB&&hasA?"Paired":(hasA?"After-only":"Before-only")) : "Single";
+    return {
+      participant:p, role, pairStatus, hasB, hasA,
+      bTsr:bm.tsrStats.mean, aTsr:am.tsrStats.mean,
+      bDur:bm.durStats.mean, aDur:am.durStats.mean,
+      bSeq:bm.seqStats.mean, aSeq:am.seqStats.mean,
+      bSus:bm.susStats.mean, aSus:am.susStats.mean,
+      bBlocked:bm.blocked, bNa:bm.na, aBlocked:am.blocked, aNa:am.na,
+      bValid:bm.valid, aValid:am.valid
+    };
+  });
+
+  // Inferential tests per metric
+  const pairedTsr=partMap.filter(p=>p.bTsr!==null && p.aTsr!==null).map(p=>({participant:p.participant,before:p.bTsr*100,after:p.aTsr*100}));
+  const pairedDur=partMap.filter(p=>p.bDur!==null && p.aDur!==null).map(p=>({participant:p.participant,before:p.bDur,after:p.aDur}));
+  const pairedSeq=partMap.filter(p=>p.bSeq!==null && p.aSeq!==null).map(p=>({participant:p.participant,before:p.bSeq,after:p.aSeq}));
+  const pairedSus=partMap.filter(p=>p.bSus!==null && p.aSus!==null).map(p=>({participant:p.participant,before:p.bSus,after:p.aSus}));
+
+  const runTest=(key, pairs, bPartArr, aPartArr)=>{
+    if(!isMulti) return {key, mode:state.dashTestMode, canTest:false, n:0, note:"Pilih minimal 2 prototype berbeda untuk uji perbandingan."};
+    if(state.dashTestMode==="paired") return {key, ...statPairedTTest(pairs)};
+    return {key, ...statWelchTTest(bPartArr, aPartArr)};
+  };
+  const tests={
+    tsr: runTest("tsr", pairedTsr, partMap.map(p=>p.bTsr!==null?p.bTsr*100:null), partMap.map(p=>p.aTsr!==null?p.aTsr*100:null)),
+    dur: runTest("dur", pairedDur, partMap.map(p=>p.bDur), partMap.map(p=>p.aDur)),
+    seq: runTest("seq", pairedSeq, partMap.map(p=>p.bSeq), partMap.map(p=>p.aSeq)),
+    sus: runTest("sus", pairedSus, partMap.map(p=>p.bSus), partMap.map(p=>p.aSus))
+  };
+
+  return {
+    raw, res, sus, iv:allIv,
+    modes, roles, prototypes, isMulti,
+    beforeLabel:state.dashBefore||"Data Aktif",
+    afterLabel:state.dashAfter||"",
+    bSum, aSum, taskComparisons, partMap, tests,
+    audit:{dupNames, exclWithDurOrSeq},
+    pairedCount:partMap.filter(p=>p.pairStatus==="Paired").length,
+    afterOnlyCount:partMap.filter(p=>p.pairStatus==="After-only").length,
+    beforeOnlyCount:partMap.filter(p=>p.pairStatus==="Before-only").length
+  };
+}
+
+/* -------- Theme-Aware Interactive SVG Charts -------- */
+function svgBarCompareTsr(taskComps, bLabel, aLabel, isMulti){
+  const list=taskComps.slice(0,18);
+  if(!list.length) return `<div class="text-xs p-4 text-center" style="color:var(--muted)">Belum ada data tugas.</div>`;
+  const rowH=isMulti?38:28;
+  const padL=185, padR=54, padT=34, padB=28;
+  const W=740, plotW=W-padL-padR, H=padT+list.length*rowH+padB;
+  const xOf=(pct)=>padL+(pct/100)*plotW;
+
+  let body="";
+  [0,25,50,75,100].forEach(v=>{
+    const x=xOf(v);
+    body+=`<line x1="${x}" y1="${padT-6}" x2="${x}" y2="${H-padB}" stroke="var(--border)" stroke-width="1"/>`;
+    body+=`<text x="${x}" y="${H-padB+16}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${v}%</text>`;
+  });
+  // Benchmark 78%
+  const bx=xOf(78);
+  body+=`<line x1="${bx}" y1="${padT-14}" x2="${bx}" y2="${H-padB}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.7"/>`;
+  body+=`<text x="${bx}" y="${padT-18}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text)">Target ≥78%</text>`;
+
+  list.forEach((t,i)=>{
+    const y=padT+i*rowH;
+    const lbl=`${t.conditionId}: ${t.title.length>22?t.title.slice(0,21)+"…":t.title}`;
+    body+=`<text x="${padL-10}" y="${y+(isMulti?20:15)}" text-anchor="end" font-size="11" fill="var(--text)" font-weight="600">${esc(lbl)}</text>`;
+    const bp=t.bm.tsrStats.mean!==null?t.bm.tsrStats.mean*100:null;
+    const ap=t.am.tsrStats.mean!==null?t.am.tsrStats.mean*100:null;
+    const bTip=`<b>${esc(t.conditionId)} — ${esc(t.title)}</b><br/>${esc(bLabel)}: ${bp!==null?bp.toFixed(1)+"%":"N/A"}<br/>Valid: ${t.bm.valid}/${t.bm.total} (✓${t.bm.success} ◑${t.bm.partial} ✕${t.bm.fail} | Excl: ${t.bm.excluded})`;
+    const aTip=`<b>${esc(t.conditionId)} — ${esc(t.title)}</b><br/>${esc(aLabel)}: ${ap!==null?ap.toFixed(1)+"%":"N/A"}<br/>Valid: ${t.am.valid}/${t.am.total} (✓${t.am.success} ◑${t.am.partial} ✕${t.am.fail} | Excl: ${t.am.excluded})`;
+    if(isMulti){
+      if(bp!==null){
+        const bw=Math.max(2,(bp/100)*plotW);
+        body+=`<rect x="${padL}" y="${y+5}" width="${bw}" height="12" rx="4" fill="var(--brand)" opacity="0.88" data-tip="${esc(bTip)}" style="cursor:pointer"/>`;
+        body+=`<text x="${padL+bw+5}" y="${y+15}" font-size="10" fill="var(--muted)" font-weight="600">${bp.toFixed(0)}%</text>`;
+      } else {
+        body+=`<text x="${padL+6}" y="${y+15}" font-size="9.5" fill="var(--excl)" font-style="italic">${t.bm.na?"N/A":(t.bm.blocked?"Blocked":"—")}</text>`;
+      }
+      if(ap!==null){
+        const aw=Math.max(2,(ap/100)*plotW);
+        body+=`<rect x="${padL}" y="${y+19}" width="${aw}" height="12" rx="4" fill="var(--brand2)" data-tip="${esc(aTip)}" style="cursor:pointer"/>`;
+        body+=`<text x="${padL+aw+5}" y="${y+29}" font-size="10" fill="var(--text)" font-weight="700">${ap.toFixed(0)}%</text>`;
+      } else {
+        body+=`<text x="${padL+6}" y="${y+29}" font-size="9.5" fill="var(--excl)" font-style="italic">—</text>`;
+      }
+    } else {
+      if(bp!==null){
+        const bw=Math.max(2,(bp/100)*plotW);
+        body+=`<rect x="${padL}" y="${y+5}" width="${bw}" height="14" rx="4" fill="var(--brand2)" data-tip="${esc(bTip)}" style="cursor:pointer"/>`;
+        body+=`<text x="${padL+bw+6}" y="${y+16}" font-size="10.5" fill="var(--text)" font-weight="700">${bp.toFixed(1)}%</text>`;
+      }
+    }
+  });
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${body}</svg></div>
+  <div class="flex gap-4 text-xs mt-2 flex-wrap" style="color:var(--muted)">
+    ${isMulti?`<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--brand);vertical-align:middle;margin-right:4px"></span>${esc(bLabel)}</span><span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--brand2);vertical-align:middle;margin-right:4px"></span>${esc(aLabel)}</span>`:`<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--brand2);vertical-align:middle;margin-right:4px"></span>${esc(bLabel)}</span>`}
+    <span>┆ Garis putus-putus = Benchmark TSR 78%</span>
+  </div>`;
+}
+
+function svgStatusStacked(bSum, aSum, bLabel, aLabel, isMulti){
+  const items=[{lbl:bLabel,s:bSum}];
+  if(isMulti) items.push({lbl:aLabel,s:aSum});
+  const W=620, padL=18, padR=18, barW=W-padL-padR, H=isMulti?162:96;
+  const segs=[
+    {k:"success",name:"Success",col:"var(--brand2)"},
+    {k:"partial",name:"Partial",col:"#d9a441"},
+    {k:"fail",name:"Fail",col:"var(--bad)"},
+    {k:"blocked",name:"Blocked",col:"#8d735b"},
+    {k:"na",name:"N/A",col:"#b8ae9e"}
+  ];
+  let out="";
+  items.forEach((it,idx)=>{
+    const y=18+idx*72;
+    const tot=it.s.total||1;
+    out+=`<text x="${padL}" y="${y}" font-size="11.5" font-weight="700" fill="var(--text)">${esc(it.lbl)} <tspan font-weight="400" fill="var(--muted)">(n=${it.s.total} tugas · valid=${it.s.valid})</tspan></text>`;
+    let cx=padL;
+    segs.forEach(sg=>{
+      const cnt=it.s[sg.k]||0;
+      if(!cnt) return;
+      const pct=(cnt/tot)*100;
+      const w=(cnt/tot)*barW;
+      const tip=`<b>${esc(it.lbl)} — ${sg.name}</b><br/>Jumlah: ${cnt} / ${it.s.total} (${pct.toFixed(1)}%)`;
+      out+=`<rect x="${cx}" y="${y+10}" width="${Math.max(1,w)}" height="32" fill="${sg.col}" rx="2" data-tip="${esc(tip)}" style="cursor:pointer" stroke="var(--surf)" stroke-width="1.2"/>`;
+      if(w>36) out+=`<text x="${cx+w/2}" y="${y+30}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">${pct.toFixed(0)}%</text>`;
+      cx+=w;
+    });
+  });
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
+  <div class="flex gap-3 text-xs mt-1 flex-wrap" style="color:var(--muted)">
+    ${segs.map(sg=>`<span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${sg.col};vertical-align:middle;margin-right:4px"></span>${sg.name}</span>`).join("")}
+  </div>`;
+}
+
+function svgTimeBoxplot(bStats, aStats, bLabel, aLabel, isMulti){
+  const groups=[{lbl:bLabel,st:bStats,col:"var(--brand)"}];
+  if(isMulti && aStats.n) groups.push({lbl:aLabel,st:aStats,col:"var(--brand2)"});
+  const validG=groups.filter(g=>g.st.n>0);
+  if(!validG.length) return `<div class="text-xs p-4 text-center" style="color:var(--muted)">Belum ada data durasi valid (detik).</div>`;
+  const maxVal=Math.max(10,...validG.map(g=>g.st.max||0))*1.08;
+  const W=620, padL=145, padR=28, plotW=W-padL-padR, rowH=64, H=28+validG.length*rowH+30;
+  const xOf=(v)=>padL+(Math.max(0,v)/maxVal)*plotW;
+
+  let out="";
+  const step=Math.max(10, Math.ceil((maxVal/5)/10)*10);
+  for(let v=0;v<=maxVal;v+=step){
+    const x=xOf(v);
+    out+=`<line x1="${x}" y1="16" x2="${x}" y2="${H-28}" stroke="var(--border)" stroke-width="1"/>`;
+    out+=`<text x="${x}" y="${H-10}" text-anchor="middle" font-size="10" fill="var(--muted)">${v} dtk</text>`;
+  }
+  validG.forEach((g,i)=>{
+    const st=g.st, cy=24+i*rowH+28;
+    const lbl=g.lbl.length>20?g.lbl.slice(0,19)+"…":g.lbl;
+    out+=`<text x="${padL-10}" y="${cy-4}" text-anchor="end" font-size="11" font-weight="700" fill="var(--text)">${esc(lbl)}</text>`;
+    out+=`<text x="${padL-10}" y="${cy+11}" text-anchor="end" font-size="9.5" fill="var(--muted)">n=${st.n} · Med ${fmtNum(st.median,1)}s</text>`;
+    // Individual dots (subtle strip plot)
+    const dotArr=st.values.slice(0,120);
+    dotArr.forEach((v,di)=>{
+      const j=((di*37)%11-5)*1.5;
+      out+=`<circle cx="${xOf(v)}" cy="${cy+j}" r="2.7" fill="${g.col}" opacity="0.28"/>`;
+    });
+    const xMin=xOf(st.min), xQ1=xOf(st.q1), xMed=xOf(st.median), xQ3=xOf(st.q3), xMax=xOf(st.max), xMean=xOf(st.mean);
+    const tip=`<b>${esc(g.lbl)} — Time on Task</b><br/>Min: ${fmtNum(st.min,1)} dtk · Q1: ${fmtNum(st.q1,1)} dtk<br/>Median: <b>${fmtNum(st.median,1)} dtk</b> · Mean: <b>${fmtNum(st.mean,1)} dtk</b><br/>Q3: ${fmtNum(st.q3,1)} dtk · Max: ${fmtNum(st.max,1)} dtk (SD: ${fmtNum(st.sd,1)})`;
+    // Whiskers
+    out+=`<line x1="${xMin}" y1="${cy}" x2="${xMax}" y2="${cy}" stroke="${g.col}" stroke-width="2" opacity="0.8"/>`;
+    out+=`<line x1="${xMin}" y1="${cy-8}" x2="${xMin}" y2="${cy+8}" stroke="${g.col}" stroke-width="2"/>`;
+    out+=`<line x1="${xMax}" y1="${cy-8}" x2="${xMax}" y2="${cy+8}" stroke="${g.col}" stroke-width="2"/>`;
+    // Box IQR
+    out+=`<rect x="${xQ1}" y="${cy-13}" width="${Math.max(3,xQ3-xQ1)}" height="26" rx="4" fill="${g.col}" opacity="0.32" stroke="${g.col}" stroke-width="2" data-tip="${esc(tip)}" style="cursor:pointer"/>`;
+    // Median line
+    out+=`<line x1="${xMed}" y1="${cy-13}" x2="${xMed}" y2="${cy+13}" stroke="var(--text)" stroke-width="2.6"/>`;
+    // Mean diamond
+    out+=`<polygon points="${xMean},${cy-7} ${xMean+6},${cy} ${xMean},${cy+7} ${xMean-6},${cy}" fill="#fff" stroke="${g.col}" stroke-width="2" data-tip="${esc(tip)}" style="cursor:pointer"/>`;
+  });
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
+  <div class="flex gap-4 text-xs mt-1 flex-wrap" style="color:var(--muted)">
+    <span>▮ Kotak = IQR (Q1–Q3)</span><span>┃ Garis tebal = Median (Q2)</span><span>◇ Belah ketupat = Mean (x̄)</span><span>• Titik = tiap task</span>
+  </div>`;
+}
+
+function svgSeqHistogram(bVals, aVals, bLabel, aLabel, isMulti){
+  const scores=[1,2,3,4,5,6,7];
+  const cntOf=(arr,s)=>arr.filter(v=>Math.round(v)===s).length;
+  const bCnts=scores.map(s=>cntOf(bVals,s));
+  const aCnts=scores.map(s=>cntOf(aVals,s));
+  const maxC=Math.max(1,...bCnts,...(isMulti?aCnts:[0]));
+  const W=560, H=210, padL=36, padR=20, padT=26, padB=34;
+  const plotW=W-padL-padR, plotH=H-padT-padB;
+  const grpW=plotW/7;
+  const yOf=(c)=>padT+plotH-(c/maxC)*plotH;
+
+  let out="";
+  for(let g=0;g<=4;g++){
+    const v=Math.round((maxC/4)*g);
+    const y=yOf(v);
+    out+=`<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`;
+    out+=`<text x="${padL-6}" y="${y+4}" text-anchor="end" font-size="10" fill="var(--muted)">${v}</text>`;
+  }
+  // Benchmark 5.5
+  const bmX=padL+(5.0)*grpW; // midpoint between 5 (index 4->center 4.5) and 6 (center 5.5) = 5.0*grpW
+  out+=`<line x1="${bmX}" y1="${padT-10}" x2="${bmX}" y2="${padT+plotH}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+  out+=`<text x="${bmX}" y="${padT-14}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text)">Target ≥5.5</text>`;
+
+  scores.forEach((s,i)=>{
+    const gx=padL+i*grpW;
+    if(isMulti){
+      const bw=grpW*0.34, gap=3;
+      const bh=(bCnts[i]/maxC)*plotH;
+      const ah=(aCnts[i]/maxC)*plotH;
+      const xB=gx+grpW*0.14, xA=xB+bw+gap;
+      out+=`<rect x="${xB}" y="${padT+plotH-bh}" width="${bw}" height="${bh}" rx="3" fill="var(--brand)" data-tip="${esc(`<b>SEQ = ${s}</b><br/>${bLabel}: ${bCnts[i]} jawaban`)}" style="cursor:pointer"/>`;
+      out+=`<rect x="${xA}" y="${padT+plotH-ah}" width="${bw}" height="${ah}" rx="3" fill="var(--brand2)" data-tip="${esc(`<b>SEQ = ${s}</b><br/>${aLabel}: ${aCnts[i]} jawaban`)}" style="cursor:pointer"/>`;
+      if(bCnts[i]>0) out+=`<text x="${xB+bw/2}" y="${padT+plotH-bh-3}" text-anchor="middle" font-size="9" fill="var(--muted)">${bCnts[i]}</text>`;
+      if(aCnts[i]>0) out+=`<text x="${xA+bw/2}" y="${padT+plotH-ah-3}" text-anchor="middle" font-size="9" font-weight="700" fill="var(--text)">${aCnts[i]}</text>`;
+    } else {
+      const bw=grpW*0.58;
+      const bh=(bCnts[i]/maxC)*plotH;
+      const xB=gx+(grpW-bw)/2;
+      out+=`<rect x="${xB}" y="${padT+plotH-bh}" width="${bw}" height="${bh}" rx="4" fill="var(--brand2)" data-tip="${esc(`<b>SEQ = ${s}</b><br/>Frekuensi: ${bCnts[i]} jawaban`)}" style="cursor:pointer"/>`;
+      if(bCnts[i]>0) out+=`<text x="${xB+bw/2}" y="${padT+plotH-bh-4}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text)">${bCnts[i]}</text>`;
+    }
+    out+=`<text x="${gx+grpW/2}" y="${H-14}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">${s}</text>`;
+  });
+  out+=`<text x="${padL+grpW*0.5}" y="${H-2}" text-anchor="middle" font-size="8.5" fill="var(--muted)">Sangat Sulit</text>`;
+  out+=`<text x="${padL+grpW*6.5}" y="${H-2}" text-anchor="middle" font-size="8.5" fill="var(--muted)">Sangat Mudah</text>`;
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>`;
+}
+
+function svgSusRuler(bAvg, aAvg, bLabel, aLabel){
+  const W=680, H=132, padL=24, padR=24, barW=W-padL-padR, barY=54, barH=26;
+  const xOf=(v)=>padL+(Math.max(0,Math.min(100,v))/100)*barW;
+  const bands=[
+    {a:0,b:51.7,g:"F",col:"#c95b52"},
+    {a:51.7,b:62.7,g:"D",col:"#d97d41"},
+    {a:62.7,b:65.0,g:"C-",col:"#d9a441"},
+    {a:65.0,b:71.1,g:"C",col:"#c7b044"},
+    {a:71.1,b:72.6,g:"C+",col:"#a5b450"},
+    {a:72.6,b:74.1,g:"B-",col:"#8fb059"},
+    {a:74.1,b:77.2,g:"B",col:"#7ea862"},
+    {a:77.2,b:78.9,g:"B+",col:"#6ea067"},
+    {a:78.9,b:80.8,g:"A-",col:"#5c9463"},
+    {a:80.8,b:84.1,g:"A",col:"#4c8759"},
+    {a:84.1,b:100,g:"A+",col:"#387547"}
+  ];
+  let out="";
+  bands.forEach(bd=>{
+    const x=xOf(bd.a), w=xOf(bd.b)-x;
+    out+=`<rect x="${x}" y="${barY}" width="${w}" height="${barH}" fill="${bd.col}" stroke="var(--surf)" stroke-width="0.8"/>`;
+    if(w>18) out+=`<text x="${x+w/2}" y="${barY+17}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${bd.g}</text>`;
+  });
+  // Acceptability brackets underneath
+  out+=`<line x1="${xOf(0)}" y1="${barY+36}" x2="${xOf(50)}" y2="${barY+36}" stroke="#c95b52" stroke-width="2"/>`;
+  out+=`<text x="${xOf(25)}" y="${barY+50}" text-anchor="middle" font-size="9.5" fill="var(--muted)">Not Acceptable (&lt;50)</text>`;
+  out+=`<line x1="${xOf(50)}" y1="${barY+36}" x2="${xOf(70)}" y2="${barY+36}" stroke="#d9a441" stroke-width="2"/>`;
+  out+=`<text x="${xOf(60)}" y="${barY+50}" text-anchor="middle" font-size="9.5" fill="var(--muted)">Marginal</text>`;
+  out+=`<line x1="${xOf(70)}" y1="${barY+36}" x2="${xOf(100)}" y2="${barY+36}" stroke="#4c8759" stroke-width="2"/>`;
+  out+=`<text x="${xOf(85)}" y="${barY+50}" text-anchor="middle" font-size="9.5" fill="var(--muted)">Acceptable (≥70)</text>`;
+  // Benchmark 68
+  const bx=xOf(68);
+  out+=`<line x1="${bx}" y1="${barY-8}" x2="${bx}" y2="${barY+barH+8}" stroke="var(--text)" stroke-width="1.6" stroke-dasharray="3 2"/>`;
+  out+=`<text x="${bx}" y="${barY+barH+20}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text)">68</text>`;
+  // Pins
+  const drawPin=(val,lbl,col,yShift)=>{
+    if(val===null || isNaN(val)) return;
+    const x=xOf(val);
+    const ty=barY-16-yShift;
+    const tip=`<b>${esc(lbl)}</b><br/>Skor SUS: ${val.toFixed(1)} (${susGrade(val)})`;
+    out+=`<line x1="${x}" y1="${barY}" x2="${x}" y2="${ty+4}" stroke="${col}" stroke-width="2"/>`;
+    out+=`<circle cx="${x}" cy="${barY+barH/2}" r="5.5" fill="#fff" stroke="${col}" stroke-width="2.5" data-tip="${esc(tip)}" style="cursor:pointer"/>`;
+    out+=`<rect x="${Math.max(4,Math.min(W-108,x-52))}" y="${ty-18}" width="104" height="20" rx="6" fill="${col}" data-tip="${esc(tip)}" style="cursor:pointer"/>`;
+    out+=`<text x="${Math.max(56,Math.min(W-56,x))}" y="${ty-4}" text-anchor="middle" font-size="10.2" font-weight="700" fill="#fff">${val.toFixed(1)} (${susGrade(val)})</text>`;
+  };
+  const close=(bAvg!==null && aAvg!==null && Math.abs(bAvg-aAvg)<16);
+  drawPin(bAvg, bLabel||"Before", "#b4753c", close?22:0);
+  drawPin(aAvg, aLabel||"After", "#4a6f3d", 0);
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>`;
+}
+
+function svgSusItemBars(bItems, aItems, bLabel, aLabel, isMulti){
+  const list=isMulti ? (aItems.length?aItems:bItems) : bItems;
+  if(!list.length) return `<div class="text-xs p-3" style="color:var(--muted)">Data skor mentah per item (Q1–Q10) tidak tersedia pada dataset ini. Upload/gunakan data yang memiliki kolom Q1–Q10 untuk melihat kontribusi tiap pernyataan SUS.</div>`;
+  const W=620, padL=82, padR=36, padT=20, padB=28, rowH=isMulti?26:20, plotW=W-padL-padR;
+  const H=padT+list.length*rowH+padB;
+  const xOf=(v)=>padL+(v/4)*plotW;
+  let out="";
+  [0,1,2,3,4].forEach(v=>{
+    const x=xOf(v);
+    out+=`<line x1="${x}" y1="${padT-4}" x2="${x}" y2="${H-padB}" stroke="var(--border)"/>`;
+    out+=`<text x="${x}" y="${H-10}" text-anchor="middle" font-size="10" fill="var(--muted)">${v}</text>`;
+  });
+  list.forEach((it,i)=>{
+    const y=padT+i*rowH;
+    const bi=bItems[i], ai=aItems[i];
+    const dir=it.reverse?"(−)":"(+)";
+    out+=`<text x="${padL-8}" y="${y+(isMulti?14:12)}" text-anchor="end" font-size="10.5" font-weight="700" fill="var(--text)">${it.code} <tspan font-weight="400" fill="var(--muted)">${dir}</tspan></text>`;
+    if(isMulti){
+      if(bi && bi.contribMean!==null){
+        const w=Math.max(2,(bi.contribMean/4)*plotW);
+        out+=`<rect x="${padL}" y="${y+3}" width="${w}" height="8.5" rx="3" fill="var(--brand)" opacity="0.88" data-tip="${esc(`<b>${it.code} ${dir} — ${bLabel}</b><br/>Rata² skor mentah: ${fmtNum(bi.rawMean,2)}/5<br/>Kontribusi (0–4): <b>${fmtNum(bi.contribMean,2)}</b>`)}" style="cursor:pointer"/>`;
+      }
+      if(ai && ai.contribMean!==null){
+        const w=Math.max(2,(ai.contribMean/4)*plotW);
+        out+=`<rect x="${padL}" y="${y+13}" width="${w}" height="8.5" rx="3" fill="var(--brand2)" data-tip="${esc(`<b>${it.code} ${dir} — ${aLabel}</b><br/>Rata² skor mentah: ${fmtNum(ai.rawMean,2)}/5<br/>Kontribusi (0–4): <b>${fmtNum(ai.contribMean,2)}</b>`)}" style="cursor:pointer"/>`;
+      }
+    } else if(bi && bi.contribMean!==null){
+      const w=Math.max(2,(bi.contribMean/4)*plotW);
+      out+=`<rect x="${padL}" y="${y+3}" width="${w}" height="12" rx="3" fill="var(--brand2)" data-tip="${esc(`<b>${it.code} ${dir}</b><br/>Rata² skor mentah: ${fmtNum(bi.rawMean,2)}/5<br/>Kontribusi (0–4): <b>${fmtNum(bi.contribMean,2)}</b>`)}" style="cursor:pointer"/>`;
+      out+=`<text x="${padL+w+5}" y="${y+13}" font-size="9.5" font-weight="600" fill="var(--text)">${fmtNum(bi.contribMean,2)}</text>`;
+    }
+  });
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
+  <div class="text-xs mt-1" style="color:var(--muted)">Kontribusi tiap item ke skor SUS (maks 4.0 per item). Item (+) = v−1, Item (−) = 5−v.</div>`;
+}
+
+function svgPairedSlope(partMap, metricKey, bLabel, aLabel, isMulti){
+  const cfg={
+    tsr:{lbl:"TSR (%)",bF:p=>p.bTsr!==null?p.bTsr*100:null,aF:p=>p.aTsr!==null?p.aTsr*100:null,fmt:v=>v.toFixed(1)+"%",good:true,min:0,max:100},
+    dur:{lbl:"Rata² Durasi (detik)",bF:p=>p.bDur,aF:p=>p.aDur,fmt:v=>v.toFixed(1)+" dtk",good:false,min:0,max:null},
+    seq:{lbl:"Rata² SEQ (1–7)",bF:p=>p.bSeq,aF:p=>p.aSeq,fmt:v=>v.toFixed(2),good:true,min:1,max:7},
+    sus:{lbl:"Skor SUS (0–100)",bF:p=>p.bSus,aF:p=>p.aSus,fmt:v=>v.toFixed(1),good:true,min:0,max:100}
+  }[metricKey];
+  const rows=partMap.filter(p=>cfg.bF(p)!==null || cfg.aF(p)!==null).slice(0,25);
+  if(!rows.length) return `<div class="text-xs p-4 text-center" style="color:var(--muted)">Belum ada data partisipan untuk metrik ini.</div>`;
+  const allVals=[]; rows.forEach(r=>{ if(cfg.bF(r)!==null) allVals.push(cfg.bF(r)); if(cfg.aF(r)!==null) allVals.push(cfg.aF(r)); });
+  const lo=cfg.min!==null?cfg.min:Math.min(...allVals)*0.9;
+  const hi=cfg.max!==null?cfg.max:Math.max(10,...allVals)*1.12;
+  const W=660, padL=105, padR=68, padT=24, padB=28, rowH=24, plotW=W-padL-padR;
+  const H=padT+rows.length*rowH+padB;
+  const xOf=(v)=>padL+((v-lo)/Math.max(1e-6,hi-lo))*plotW;
+
+  let out="";
+  for(let t=0;t<=4;t++){
+    const v=lo+(hi-lo)*(t/4);
+    const x=xOf(v);
+    out+=`<line x1="${x}" y1="${padT-6}" x2="${x}" y2="${H-padB}" stroke="var(--border)"/>`;
+    out+=`<text x="${x}" y="${H-10}" text-anchor="middle" font-size="9.5" fill="var(--muted)">${Math.round(v*10)/10}</text>`;
+  }
+  rows.forEach((p,i)=>{
+    const cy=padT+i*rowH+12;
+    const bv=cfg.bF(p), av=cfg.aF(p);
+    out+=`<text x="${padL-10}" y="${cy+4}" text-anchor="end" font-size="10.5" font-weight="600" fill="var(--text)">${esc(p.participant)}${p.pairStatus==="After-only"?" *":""}</text>`;
+    if(isMulti && bv!==null && av!==null){
+      const d=av-bv;
+      const better=cfg.good ? d>0 : d<0;
+      const lc=Math.abs(d)<1e-6?"var(--muted)":(better?"var(--brand2)":"var(--bad)");
+      out+=`<line x1="${xOf(bv)}" y1="${cy}" x2="${xOf(av)}" y2="${cy}" stroke="${lc}" stroke-width="2.4" opacity="0.78"/>`;
+      out+=`<text x="${W-padR+8}" y="${cy+4}" font-size="9.5" font-weight="700" fill="${lc}">${d>0?"+":""}${d.toFixed(1)}</text>`;
+    }
+    if(bv!==null){
+      out+=`<circle cx="${xOf(bv)}" cy="${cy}" r="5" fill="var(--brand)" stroke="var(--surf)" stroke-width="1.5" data-tip="${esc(`<b>${p.participant}</b> (${p.role})<br/>${bLabel}: ${cfg.fmt(bv)}`)}" style="cursor:pointer"/>`;
+    }
+    if(isMulti && av!==null){
+      out+=`<circle cx="${xOf(av)}" cy="${cy}" r="5" fill="var(--brand2)" stroke="var(--surf)" stroke-width="1.5" data-tip="${esc(`<b>${p.participant}</b> (${p.role})<br/>${aLabel}: ${cfg.fmt(av)}${bv===null?" (After-only / tanpa data Before)":""}`)}" style="cursor:pointer"/>`;
+    }
+  });
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
+  <div class="flex gap-4 text-xs mt-1 flex-wrap" style="color:var(--muted)">
+    <span><span style="color:var(--brand)">●</span> ${esc(bLabel)}</span>
+    ${isMulti?`<span><span style="color:var(--brand2)">●</span> ${esc(aLabel)}</span><span>— Hijau = membaik · Merah = menurun</span><span>* = After-only (unpaired)</span>`:""}
+  </div>`;
+}
+
+function svgNormalCurve(stats, unitLabel){
+  if(!stats || stats.n<2 || !stats.sd){
+    return `<div class="text-xs p-3 text-center" style="color:var(--muted)">Butuh minimal n=2 dan SD &gt; 0 untuk menggambar kurva distribusi normal.</div>`;
+  }
+  const W=580, H=178, padL=24, padR=24, padT=20, padB=38;
+  const plotW=W-padL-padR, plotH=H-padT-padB;
+  const xOf=(z)=>padL+((z+3.2)/6.4)*plotW;
+  const yOf=(p)=>padT+plotH-(p/0.42)*plotH;
+  const pathPts=[];
+  const s1Pts=[];
+  for(let i=0;i<=80;i++){
+    const z=-3.2+(6.4*i/80);
+    const px=xOf(z), py=yOf(normalPdf(z));
+    pathPts.push(`${i===0?"M":"L"}${px.toFixed(1)},${py.toFixed(1)}`);
+    if(z>=-1 && z<=1) s1Pts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+  }
+  const s1Area=`M${xOf(-1).toFixed(1)},${yOf(0).toFixed(1)} L${s1Pts.join(" L")} L${xOf(1).toFixed(1)},${yOf(0).toFixed(1)} Z`;
+  let out=`<path d="${s1Area}" fill="var(--brand2)" opacity="0.22"/>`;
+  out+=`<path d="${pathPts.join(" ")}" fill="none" stroke="var(--brand)" stroke-width="2.4"/>`;
+  out+=`<line x1="${padL}" y1="${yOf(0)}" x2="${W-padR}" y2="${yOf(0)}" stroke="var(--border)" stroke-width="1.5"/>`;
+  [[-2,"x̄−2s"],[-1,"x̄−s"],[0,"x̄"],[1,"x̄+s"],[2,"x̄+2s"]].forEach(([z,lbl])=>{
+    const x=xOf(z), val=stats.mean+z*stats.sd;
+    out+=`<line x1="${x}" y1="${yOf(normalPdf(z))}" x2="${x}" y2="${yOf(0)+4}" stroke="${z===0?"var(--text)":"var(--muted)"}" stroke-width="${z===0?1.8:1}" stroke-dasharray="${z===0?"":"3 2"}"/>`;
+    out+=`<text x="${x}" y="${yOf(0)+16}" text-anchor="middle" font-size="9.5" font-weight="${z===0?700:400}" fill="var(--text)">${lbl}</text>`;
+    out+=`<text x="${x}" y="${yOf(0)+29}" text-anchor="middle" font-size="9" fill="var(--muted)">${val.toFixed(1)}${unitLabel}</text>`;
+  });
+  out+=`<text x="${xOf(0)}" y="${yOf(0.18)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--brand2)">±1 SD (≈68%)</text>`;
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>`;
+}
+
+function svgTCurve(df, tStat, tCrit){
+  if(!df || df<1 || tCrit===null) return `<div class="text-xs p-3 text-center" style="color:var(--muted)">Kurva distribusi-t muncul saat n pasangan ≥ 2.</div>`;
+  const W=580, H=185, padL=24, padR=24, padT=26, padB=36;
+  const plotW=W-padL-padR, plotH=H-padT-padB;
+  const zMax=Math.max(4.0, Math.min(7.5, tCrit*1.38));
+  const peak=studentTPdf(0,df)*1.08;
+  const xOf=(t)=>padL+((t+zMax)/(2*zMax))*plotW;
+  const yOf=(p)=>padT+plotH-(p/peak)*plotH;
+
+  const buildTail=(fromT,toT)=>{
+    const pts=[`M${xOf(fromT).toFixed(1)},${yOf(0).toFixed(1)}`];
+    for(let i=0;i<=25;i++){
+      const t=fromT+(toT-fromT)*(i/25);
+      pts.push(`L${xOf(t).toFixed(1)},${yOf(studentTPdf(t,df)).toFixed(1)}`);
+    }
+    pts.push(`L${xOf(toT).toFixed(1)},${yOf(0).toFixed(1)} Z`);
+    return pts.join(" ");
+  };
+  let out="";
+  if(tCrit<zMax){
+    out+=`<path d="${buildTail(-zMax,-tCrit)}" fill="var(--bad)" opacity="0.28"/>`;
+    out+=`<path d="${buildTail(tCrit,zMax)}" fill="var(--bad)" opacity="0.28"/>`;
+  }
+  const curve=[];
+  for(let i=0;i<=90;i++){
+    const t=-zMax+(2*zMax*i/90);
+    curve.push(`${i===0?"M":"L"}${xOf(t).toFixed(1)},${yOf(studentTPdf(t,df)).toFixed(1)}`);
+  }
+  out+=`<path d="${curve.join(" ")}" fill="none" stroke="var(--info)" stroke-width="2.4"/>`;
+  out+=`<line x1="${padL}" y1="${yOf(0)}" x2="${W-padR}" y2="${yOf(0)}" stroke="var(--border)" stroke-width="1.5"/>`;
+  // ±tCrit lines
+  [-tCrit,tCrit].forEach(tc=>{
+    if(Math.abs(tc)>zMax) return;
+    const x=xOf(tc);
+    out+=`<line x1="${x}" y1="${padT+8}" x2="${x}" y2="${yOf(0)+4}" stroke="var(--bad)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
+    out+=`<text x="${x}" y="${yOf(0)+16}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--bad)">${tc>0?"+":""}${tc.toFixed(2)}</text>`;
+    out+=`<text x="${x}" y="${yOf(0)+28}" text-anchor="middle" font-size="8.5" fill="var(--muted)">α/2 = 0.025</text>`;
+  });
+  out+=`<text x="${xOf(0)}" y="${yOf(0)+16}" text-anchor="middle" font-size="9.5" fill="var(--muted)">0 (H₀)</text>`;
+
+  // Plot observed tStat (clamped with arrow label if outside plot)
+  if(tStat!==null && !isNaN(tStat)){
+    const outside=Math.abs(tStat)>zMax;
+    const clamped=!isFinite(tStat)?(tStat>0?zMax-0.1:-zMax+0.1):Math.max(-zMax+0.12,Math.min(zMax-0.12,tStat));
+    const tx=xOf(clamped);
+    const sig=Math.abs(tStat)>tCrit;
+    const pCol=sig?"var(--brand2)":"var(--warn)";
+    out+=`<line x1="${tx}" y1="${padT-4}" x2="${tx}" y2="${yOf(0)}" stroke="${pCol}" stroke-width="2.6"/>`;
+    out+=`<circle cx="${tx}" cy="${yOf(studentTPdf(clamped,df))}" r="5" fill="${pCol}" stroke="#fff" stroke-width="1.5"/>`;
+    const lblText=`t = ${isFinite(tStat)?tStat.toFixed(2):(tStat>0?"+∞":"−∞")}${outside?" (di ujung ekor)":""}`;
+    const bx=Math.max(4,Math.min(W-130,tx-62));
+    out+=`<rect x="${bx}" y="3" width="124" height="20" rx="6" fill="${pCol}"/>`;
+    out+=`<text x="${bx+62}" y="17" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${lblText}</text>`;
+  }
+  return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
+  <div class="text-xs mt-1" style="color:var(--muted)">Area merah = daerah penolakan H₀ (|t| &gt; t<sub>kritis</sub>, p &lt; 0.05). Titik hijau/kuning = posisi <b>t-hitung</b> dari data kamu.</div>`;
+}
+
+function svgPipelineDiagram(){
+  const W=880, H=104;
+  const steps=[
+    {n:"1",t:"Input Data",s:"App / Upload Excel Full",col:"var(--brand)"},
+    {n:"2",t:"Validasi & Filter",s:"Kecualikan Blocked & N/A",col:"#9a7b4f"},
+    {n:"3",t:"Metrik ISO 9241-11",s:"TSR · ToT · SEQ · SUS",col:"var(--brand2)"},
+    {n:"4",t:"Uji Statistika",s:"CI 95% · Paired t · Cohen's d",col:"var(--info)"},
+    {n:"5",t:"Insight & Export",s:"Benchmark · Excel · PDF",col:"#5c7a52"}
+  ];
+  const bw=154, gap=22, x0=11;
+  let out="";
+  steps.forEach((st,i)=>{
+    const x=x0+i*(bw+gap);
+    out+=`<rect x="${x}" y="12" width="${bw}" height="78" rx="12" fill="var(--surf)" stroke="${st.col}" stroke-width="2"/>`;
+    out+=`<circle cx="${x+22}" cy="34" r="11" fill="${st.col}"/>`;
+    out+=`<text x="${x+22}" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${st.n}</text>`;
+    out+=`<text x="${x+40}" y="38" font-size="11.5" font-weight="700" fill="var(--text)">${st.t}</text>`;
+    out+=`<text x="${x+14}" y="66" font-size="10.2" fill="var(--muted)">${st.s}</text>`;
+    if(i<steps.length-1){
+      const ax=x+bw+4;
+      out+=`<line x1="${ax}" y1="51" x2="${ax+gap-10}" y2="51" stroke="var(--muted)" stroke-width="2"/>`;
+      out+=`<polygon points="${ax+gap-10},46 ${ax+gap-3},51 ${ax+gap-10},56" fill="var(--muted)"/>`;
+    }
+  });
+  return `<div class="chart-wrap mb-4"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>`;
+}
+
+/* -------- Academic Narrative Generator (BAB 4 Ready) -------- */
+function generateAcademicNarrative(ctx){
+  const bm=ctx.bSum, am=ctx.aSum;
+  if(!ctx.res.length && !ctx.sus.length) return "Belum ada data untuk diringkas.";
+  if(!ctx.isMulti){
+    const parts=[];
+    parts.push(`Berdasarkan evaluasi usability pada <b>${esc(ctx.beforeLabel)}</b> terhadap ${ctx.partMap.length} partisipan (${bm.total} percobaan tugas; ${bm.valid} valid, ${bm.blocked} Blocked, ${bm.na} N/A):`);
+    if(bm.tsrStats.mean!==null) parts.push(`<b>Task Success Rate (TSR)</b> mencapai <b>${(bm.tsrStats.mean*100).toFixed(1)}%</b> (SD = ${(bm.tsrStats.sd*100 || 0).toFixed(1)}%), ${bm.tsrStats.mean>=0.78?"telah memenuhi":"masih di bawah"} benchmark ≥78%.`);
+    if(bm.durStats.mean!==null) parts.push(`Rata-rata <b>Time on Task</b> tercatat <b>${bm.durStats.mean.toFixed(1)} detik</b> (median ${bm.durStats.median.toFixed(1)} detik).`);
+    if(bm.seqStats.mean!==null) parts.push(`Rata-rata <b>SEQ</b> sebesar <b>${bm.seqStats.mean.toFixed(2)}/7</b>.`);
+    if(bm.susStats.mean!==null){ const si=susInterpret(bm.susStats.mean); parts.push(`Skor rata-rata <b>SUS</b> adalah <b>${bm.susStats.mean.toFixed(1)}</b> (Grade ${si.grade}, ${si.acceptability}, n = ${bm.susStats.n}).`); }
+    return parts.join(" ");
+  }
+  const s=[];
+  s.push(`Perbandingan antara <b>${esc(ctx.beforeLabel)}</b> dan <b>${esc(ctx.afterLabel)}</b> melibatkan <b>${ctx.partMap.length} partisipan</b> (${ctx.pairedCount} berpasangan Before–After${ctx.afterOnlyCount?`, ${ctx.afterOnlyCount} After-only`:""}${ctx.beforeOnlyCount?`, ${ctx.beforeOnlyCount} Before-only`:""}). Setelah mengecualikan tugas berstatus Blocked dan N/A (${bm.excluded} tugas pada baseline; ${am.excluded} tugas pada redesign):`);
+  if(bm.tsrStats.mean!==null && am.tsrStats.mean!==null){
+    const d=(am.tsrStats.mean-bm.tsrStats.mean)*100;
+    const tt=ctx.tests.tsr;
+    s.push(`<b>Effectiveness (TSR)</b> ${d>=0?"meningkat":"menurun"} dari <b>${(bm.tsrStats.mean*100).toFixed(1)}%</b> menjadi <b>${(am.tsrStats.mean*100).toFixed(1)}%</b> (${d>=0?"+":""}${d.toFixed(1)} poin persen; ${am.tsrStats.mean>=0.78?"melampaui":"di bawah"} benchmark 78%${tt.canTest?`; t(${fmtNum(tt.df,0)}) = ${fmtNum(tt.tStat,2)}, p = ${fmtPVal(tt.pValue)}, ${tt.significant?"signifikan":"tidak signifikan"} pada α=0.05`:""}).`);
+  }
+  if(bm.durStats.mean!==null && am.durStats.mean!==null){
+    const pct=((am.durStats.mean-bm.durStats.mean)/bm.durStats.mean)*100;
+    const tt=ctx.tests.dur;
+    s.push(`<b>Efficiency (Time on Task)</b> ${pct<=0?"lebih cepat":"lebih lambat"} dari rata-rata <b>${bm.durStats.mean.toFixed(1)} detik</b> (median ${bm.durStats.median.toFixed(1)} dtk) menjadi <b>${am.durStats.mean.toFixed(1)} detik</b> (median ${am.durStats.median.toFixed(1)} dtk; ${pct>0?"+":""}${pct.toFixed(1)}%${tt.canTest?`; p = ${fmtPVal(tt.pValue)}`:""}).`);
+  }
+  if(bm.seqStats.mean!==null && am.seqStats.mean!==null){
+    const d=am.seqStats.mean-bm.seqStats.mean;
+    const tt=ctx.tests.seq;
+    s.push(`<b>Kemudahan (SEQ)</b> ${d>=0?"naik":"turun"} dari <b>${bm.seqStats.mean.toFixed(2)}/7</b> ke <b>${am.seqStats.mean.toFixed(2)}/7</b> (${d>=0?"+":""}${d.toFixed(2)} poin${tt.canTest?`; p = ${fmtPVal(tt.pValue)}`:""}).`);
+  }
+  if(bm.susStats.mean!==null && am.susStats.mean!==null){
+    const d=am.susStats.mean-bm.susStats.mean;
+    const siA=susInterpret(am.susStats.mean), siB=susInterpret(bm.susStats.mean);
+    const tt=ctx.tests.sus;
+    s.push(`<b>System Usability Scale (SUS)</b> ${d>=0?"meningkat":"menurun"} dari <b>${bm.susStats.mean.toFixed(1)}</b> (Grade ${siB.grade}, ${siB.acceptability}) menjadi <b>${am.susStats.mean.toFixed(1)}</b> (Grade ${siA.grade}, ${siA.acceptability}; ${d>=0?"+":""}${d.toFixed(1)} poin${tt.canTest?`; t(${fmtNum(tt.df,0)}) = ${fmtNum(tt.tStat,2)}, p = ${fmtPVal(tt.pValue)}, d = ${fmtNum(tt.cohenD,2)} (${tt.effectLabel})`:""}).`);
+  }
+  return s.join(" ");
+}
+
+/* -------- Dashboard Exports (Full Excel, CSV, Print PDF) -------- */
+async function exportDashboardExcel(ctx){
+  if(!ctx.res.length && !ctx.sus.length) return alert("Belum ada data di Dashboard untuk diexport.");
+  const wb=XLSX.utils.book_new();
+  const addSh=(rows,name,minW=14)=>{
+    if(!rows || !rows.length) return;
+    const ws=XLSX.utils.json_to_sheet(rows);
+    const cols=Object.keys(rows[0]).map(k=>{
+      const mx=Math.max(k.length, ...rows.slice(0,80).map(r=>String(r[k]??"").length));
+      return {wch:Math.min(54, Math.max(minW, mx+3))};
+    });
+    ws["!cols"]=cols;
+    XLSX.utils.book_append_sheet(wb,ws,name);
+  };
+
+  // 1. Dashboard Ringkasan
+  const bm=ctx.bSum, am=ctx.aSum;
+  const kpiRows=[
+    {"Metrik ISO 9241-11":"Effectiveness — TSR (%)", "Benchmark":"≥ 78.0%", "Before":bm.tsrStats.mean!==null?Number((bm.tsrStats.mean*100).toFixed(2)):"N/A", "After":ctx.isMulti&&am.tsrStats.mean!==null?Number((am.tsrStats.mean*100).toFixed(2)):"N/A", "Delta":ctx.isMulti&&bm.tsrStats.mean!==null&&am.tsrStats.mean!==null?Number(((am.tsrStats.mean-bm.tsrStats.mean)*100).toFixed(2)):"N/A", "Keterangan":`Before: ${ctx.beforeLabel}${ctx.isMulti?" | After: "+ctx.afterLabel:""}`},
+    {"Metrik ISO 9241-11":"Efficiency — Time on Task Mean (detik)", "Benchmark":"Lebih rendah lebih baik", "Before":bm.durStats.mean!==null?Number(bm.durStats.mean.toFixed(2)):"N/A", "After":ctx.isMulti&&am.durStats.mean!==null?Number(am.durStats.mean.toFixed(2)):"N/A", "Delta":ctx.isMulti&&bm.durStats.mean!==null&&am.durStats.mean!==null?Number((am.durStats.mean-bm.durStats.mean).toFixed(2)):"N/A", "Keterangan":`Median B=${fmtNum(bm.durStats.median,1)}s | A=${fmtNum(am.durStats.median,1)}s`},
+    {"Metrik ISO 9241-11":"Satisfaction — SEQ (1–7)", "Benchmark":"≥ 5.50", "Before":bm.seqStats.mean!==null?Number(bm.seqStats.mean.toFixed(2)):"N/A", "After":ctx.isMulti&&am.seqStats.mean!==null?Number(am.seqStats.mean.toFixed(2)):"N/A", "Delta":ctx.isMulti&&bm.seqStats.mean!==null&&am.seqStats.mean!==null?Number((am.seqStats.mean-bm.seqStats.mean).toFixed(2)):"N/A", "Keterangan":`Valid n B=${bm.seqStats.n} | A=${am.seqStats.n}`},
+    {"Metrik ISO 9241-11":"Satisfaction — SUS (0–100)", "Benchmark":"≥ 68.0", "Before":bm.susStats.mean!==null?Number(bm.susStats.mean.toFixed(2)):"N/A", "After":ctx.isMulti&&am.susStats.mean!==null?Number(am.susStats.mean.toFixed(2)):"N/A", "Delta":ctx.isMulti&&bm.susStats.mean!==null&&am.susStats.mean!==null?Number((am.susStats.mean-bm.susStats.mean).toFixed(2)):"N/A", "Keterangan":`Grade B=${susInterpret(bm.susStats.mean).grade} | A=${susInterpret(am.susStats.mean).grade}`},
+    {"Metrik ISO 9241-11":"Cakupan Data — Total / Valid / Blocked / N/A", "Benchmark":"-", "Before":`${bm.total} / ${bm.valid} / ${bm.blocked} / ${bm.na}`, "After":ctx.isMulti?`${am.total} / ${am.valid} / ${am.blocked} / ${am.na}`:"-", "Delta":"-", "Keterangan":`Paired n=${ctx.pairedCount} | After-only=${ctx.afterOnlyCount}`}
+  ];
+  addSh(kpiRows,"Dashboard Ringkasan",16);
+
+  // 2. Uji Statistik
+  if(ctx.isMulti){
+    const lblMap={tsr:"TSR (%)",dur:"Time on Task (dtk)",seq:"SEQ (1–7)",sus:"SUS (0–100)"};
+    const tRows=["tsr","dur","seq","sus"].map(k=>{
+      const t=ctx.tests[k];
+      return {
+        "Metrik":lblMap[k],
+        "Jenis Uji":t.mode==="paired"?"Paired t-test (Within-Subjects)":"Welch t-test (Independent)",
+        "n / Paired":t.n,
+        "Mean Before":t.meanB!==null&&t.meanB!==undefined?Number(t.meanB.toFixed(3)):"N/A",
+        "Mean After":t.meanA!==null&&t.meanA!==undefined?Number(t.meanA.toFixed(3)):"N/A",
+        "Delta Mean (After - Before)":t.meanDiff!==null&&t.meanDiff!==undefined?Number(t.meanDiff.toFixed(3)):"N/A",
+        "SD / SD Diff":t.sdDiff!==null&&t.sdDiff!==undefined?Number(t.sdDiff.toFixed(3)):"N/A",
+        "SE Diff":t.seDiff!==null&&t.seDiff!==undefined?Number(t.seDiff.toFixed(3)):"N/A",
+        "95% CI Low":t.ciLow!==null&&t.ciLow!==undefined?Number(t.ciLow.toFixed(3)):"N/A",
+        "95% CI High":t.ciHigh!==null&&t.ciHigh!==undefined?Number(t.ciHigh.toFixed(3)):"N/A",
+        "t-hitung":t.tStat!==null&&t.tStat!==undefined?(isFinite(t.tStat)?Number(t.tStat.toFixed(4)):String(t.tStat)):"N/A",
+        "df":t.df!==null&&t.df!==undefined?Number(t.df.toFixed(2)):"N/A",
+        "t-kritis (α=0.05)":t.tCrit95!==null&&t.tCrit95!==undefined?Number(t.tCrit95.toFixed(4)):"N/A",
+        "p-value (2-tailed)":t.pValue!==null&&t.pValue!==undefined?Number(t.pValue.toFixed(6)):"N/A",
+        "Signifikan (α=0.05)?":t.canTest?(t.significant?"Ya (Signifikan)":"Tidak Signifikan"):"N/A",
+        "Cohen's d":t.cohenD!==null&&t.cohenD!==undefined&&isFinite(t.cohenD)?Number(t.cohenD.toFixed(4)):"N/A",
+        "Ukuran Efek":t.effectLabel||"-",
+        "Wilcoxon W":t.wilcoxon?t.wilcoxon.W:"N/A",
+        "Wilcoxon p-value":t.wilcoxon&&t.wilcoxon.pApprox!==null?Number(t.wilcoxon.pApprox.toFixed(6)):"N/A"
+      };
+    });
+    addSh(tRows,"Uji Statistik",13);
+  }
+
+  // 3. Perbandingan per Task
+  if(ctx.taskComparisons.length){
+    addSh(ctx.taskComparisons.map(t=>({
+      "Condition ID":t.conditionId,
+      "Tugas / Condition":t.title,
+      "Valid B":t.bm.valid, "Excl B":t.bm.excluded,
+      "TSR Before (%)":t.bm.tsrStats.mean!==null?Number((t.bm.tsrStats.mean*100).toFixed(1)):"N/A",
+      "TSR After (%)":t.am.tsrStats.mean!==null?Number((t.am.tsrStats.mean*100).toFixed(1)):"N/A",
+      "Δ TSR (%)":(t.bm.tsrStats.mean!==null&&t.am.tsrStats.mean!==null)?Number(((t.am.tsrStats.mean-t.bm.tsrStats.mean)*100).toFixed(1)):"N/A",
+      "SEQ Before":t.bm.seqStats.mean!==null?Number(t.bm.seqStats.mean.toFixed(2)):"N/A",
+      "SEQ After":t.am.seqStats.mean!==null?Number(t.am.seqStats.mean.toFixed(2)):"N/A",
+      "ToT Mean B (dtk)":t.bm.durStats.mean!==null?Number(t.bm.durStats.mean.toFixed(1)):"N/A",
+      "ToT Median B (dtk)":t.bm.durStats.median!==null?Number(t.bm.durStats.median.toFixed(1)):"N/A",
+      "ToT Mean A (dtk)":t.am.durStats.mean!==null?Number(t.am.durStats.mean.toFixed(1)):"N/A",
+      "ToT Median A (dtk)":t.am.durStats.median!==null?Number(t.am.durStats.median.toFixed(1)):"N/A",
+      "Δ % Waktu":(t.bm.durStats.mean && t.am.durStats.mean!==null)?Number((((t.am.durStats.mean-t.bm.durStats.mean)/t.bm.durStats.mean)*100).toFixed(1)):"N/A",
+      "Keterangan":t.note
+    })),"Perbandingan per Task",12);
+  }
+
+  // 4. Ringkasan per Partisipan
+  addSh(ctx.partMap.map(p=>({
+    "Partisipan":p.participant,"Role":p.role,"Status Pair":p.pairStatus,
+    "TSR Before (%)":p.bTsr!==null?Number((p.bTsr*100).toFixed(1)):"N/A",
+    "TSR After (%)":p.aTsr!==null?Number((p.aTsr*100).toFixed(1)):"N/A",
+    "ToT Before (dtk)":p.bDur!==null?Number(p.bDur.toFixed(1)):"N/A",
+    "ToT After (dtk)":p.aDur!==null?Number(p.aDur.toFixed(1)):"N/A",
+    "SEQ Before":p.bSeq!==null?Number(p.bSeq.toFixed(2)):"N/A",
+    "SEQ After":p.aSeq!==null?Number(p.aSeq.toFixed(2)):"N/A",
+    "SUS Before":p.bSus!==null?Number(p.bSus.toFixed(1)):"N/A",
+    "SUS After":p.aSus!==null?Number(p.aSus.toFixed(1)):"N/A",
+    "Blocked/NA (B)":`${p.bBlocked}/${p.bNa}`,
+    "Blocked/NA (A)":`${p.aBlocked}/${p.aNa}`
+  })),"Ringkasan per Partisipan",12);
+
+  // 5. Ringkasan per Prototype (Deskriptif Lengkap)
+  const pRows=ctx.prototypes.map(pr=>{
+    const prRes=ctx.res.filter(r=>r.prototype===pr);
+    const prSus=ctx.sus.filter(s=>s.prototype===pr);
+    const tArr=prRes.filter(r=>r.tsr!==null).map(r=>r.tsr*100);
+    const dArr=prRes.filter(r=>!isExcludedStatus(r.status)&&r.durationSec!==null).map(r=>r.durationSec);
+    const qArr=prRes.filter(r=>!isExcludedStatus(r.status)&&r.seq!==null).map(r=>r.seq);
+    const sArr=prSus.map(s=>s.score);
+    const ts=statDescriptive(tArr), ds=statDescriptive(dArr), qs=statDescriptive(qArr), ss=statDescriptive(sArr);
+    return {
+      "Prototype":pr, "Total Task":prRes.length, "Valid Task":tArr.length,
+      "TSR Mean (%)":ts.mean!==null?Number(ts.mean.toFixed(2)):"N/A", "TSR SD":ts.sd!==null?Number(ts.sd.toFixed(2)):"N/A", "TSR CI95":ts.ciLow!==null?`${ts.ciLow.toFixed(1)}–${ts.ciHigh.toFixed(1)}`:"N/A",
+      "ToT Mean (s)":ds.mean!==null?Number(ds.mean.toFixed(2)):"N/A", "ToT GeoMean (s)":ds.geoMean!==null?Number(ds.geoMean.toFixed(2)):"N/A", "ToT Median (s)":ds.median!==null?Number(ds.median.toFixed(2)):"N/A", "ToT IQR (s)":ds.iqr!==null?Number(ds.iqr.toFixed(2)):"N/A", "ToT SD":ds.sd!==null?Number(ds.sd.toFixed(2)):"N/A",
+      "SEQ Mean":qs.mean!==null?Number(qs.mean.toFixed(2)):"N/A", "SEQ SD":qs.sd!==null?Number(qs.sd.toFixed(2)):"N/A",
+      "SUS n":ss.n, "SUS Mean":ss.mean!==null?Number(ss.mean.toFixed(2)):"N/A", "SUS SD":ss.sd!==null?Number(ss.sd.toFixed(2)):"N/A", "SUS Grade":susInterpret(ss.mean).grade
+    };
+  });
+  addSh(pRows,"Ringkasan per Prototype",12);
+
+  // 6. Hasil Testing (Cleaned)
+  addSh(ctx.res.map(r=>({
+    "Prototype":r.prototype,"Condition ID":r.conditionId,"Condition":r.testCaseTitle,"Partisipan":r.participant,"Role":r.role,"Mode":r.mode,
+    "Status":statusLabel(r.status).replace(/^\S+\s/,""),
+    "TSR (0/0.5/1)":r.tsr===null?"Dikecualikan":r.tsr,
+    "Time on Task (detik)":r.durationSec!=null?r.durationSec:"",
+    "SEQ (1-7)":r.seq!=null?r.seq:"",
+    "Error Count":r.errorCount!=null?r.errorCount:"",
+    "Actual Result / Catatan":r.notes||""
+  })),"Hasil Testing Bersih",12);
+
+  // 7. SUS Detail & Rumus
+  if(ctx.sus.length){
+    const mxQ=ctx.sus.reduce((mx,s)=>Math.max(mx,Array.isArray(s.answers)?s.answers.length:0),10);
+    addSh(ctx.sus.map(s=>{
+      const row={"Prototype":s.prototype,"Partisipan":s.participant,"Role":s.role};
+      let sumC=0;
+      for(let i=0;i<mxQ;i++){
+        const v=(Array.isArray(s.answers)&&s.answers[i]!=null)?Number(s.answers[i]):null;
+        row[`Q${i+1} (Raw)`]=v!==null?v:"";
+        if(v!==null){
+          const c=(i%2===1)?(5-v):(v-1);
+          sumC+=c;
+          row[`Q${i+1} (Kontrib)`]=c;
+        }
+      }
+      const nItem=(Array.isArray(s.answers)&&s.answers.length)?s.answers.length:(s.questionCount||10);
+      row["Total Kontribusi"]=Array.isArray(s.answers)&&s.answers.length?sumC:"";
+      row["Faktor Pengali"]=Number((100/(4*nItem)).toFixed(4));
+      row["Skor SUS"]=s.score;
+      row["Grade"]=susInterpret(s.score).grade;
+      row["Acceptability"]=susInterpret(s.score).acceptability;
+      return row;
+    }),"SUS Detail & Rumus",10);
+  }
+
+  // 8. Wawancara
+  if(ctx.iv.length) addSh(ctx.iv.map(r=>({"Prototype":r.prototype||"","Wawancara ID":r.wawancaraId||"","Partisipan":r.participant,"Kategori":r.category||"","Pertanyaan":r.question,"Jawaban":r.answer})),"Wawancara",14);
+
+  // 9. Rumus & Metodologi
+  addSh([
+    {"Metrik":"TSR (Task Success Rate)","Rumus":"(Σ s_i / n_valid) × 100%, s_i ∈ {1, 0.5, 0}","Catatan":"Status Blocked & N/A dikecualikan dari pembilang & penyebut. Benchmark: ≥ 78% (Sauro & Lewis)."},
+    {"Metrik":"Time on Task (Mean & Median)","Rumus":"Mean = (Σ t_i)/n; GeoMean = exp((Σ ln t_i)/n); Median = Q2; IQR = Q3 − Q1","Catatan":"Hanya tugas valid dengan durasi tercatat. Δ% = (After − Before)/Before × 100%."},
+    {"Metrik":"SEQ (Single Ease Question)","Rumus":"SEQ = (Σ x_i) / n, skala Likert 1–7","Catatan":"Benchmark: ≥ 5.5 / 7 (Sauro & Lewis)."},
+    {"Metrik":"SUS (System Usability Scale)","Rumus":"SUS = [Σ (ganjil: v_i − 1; genap: 5 − v_i)] × (100 / 4n)","Catatan":"Saat n=10, pengali = 2.5. Benchmark: ≥ 68 (di atas rata-rata); Curved Grading Scale A+..F (Sauro & Lewis, 2016) & Acceptability (Bangor et al., 2009)."},
+    {"Metrik":"Statistika Deskriptif & 95% CI","Rumus":"s = √[Σ(x_i − x̄)² / (n − 1)]; SE = s / √n; CI 95% = x̄ ± t_{0.025, n-1} × SE","Catatan":"Menggunakan distribusi Student-t sampel (n − 1 derajat kebebasan)."},
+    {"Metrik":"Paired t-test","Rumus":"d_i = After − Before; t = d̄ / (s_d / √n); df = n − 1","Catatan":"Uji 2-arah (α = 0.05). Nilai p dihitung eksak melalui fungsi beta tak-lengkap terregularisasi."},
+    {"Metrik":"Cohen's d_z","Rumus":"d_z = d̄ / s_d","Catatan":"Kecil: 0.2 | Sedang: 0.5 | Besar: ≥ 0.8."},
+    {"Metrik":"Wilcoxon Signed-Rank","Rumus":"W = min(W⁺, W⁻); uji non-parametrik alternatif data ordinal / miring","Catatan":"Eksak untuk n ≤ 12 tanpa ties; aproksimasi normal + koreksi kontinuitas & ties untuk lainnya."}
+  ],"Rumus & Metodologi",18);
+
+  const fn=`laporan_dashboard_dcika_${new Date().toISOString().slice(0,10)}.xlsx`;
+  const arr=XLSX.write(wb,{bookType:"xlsx",type:"array"});
+  const blob=new Blob([arr],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  try{
+    if(downloads) await downloads.save({filename:fn,data:blob});
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fn; a.click(); }
+  }catch(e){ alert("Export Excel Dashboard gagal atau dibatalkan."); }
+}
+
+async function exportDashboardCsv(ctx){
+  if(!ctx.res.length) return alert("Belum ada data tugas untuk diexport ke CSV.");
+  const headers=["Prototype","Condition ID","Condition","Partisipan","Role","Mode","Status","TSR","Time on Task (detik)","SEQ (1-7)","Error Count","Catatan"];
+  const escCsv=(v)=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const lines=[headers.map(escCsv).join(",")];
+  ctx.res.forEach(r=>{
+    lines.push([r.prototype,r.conditionId,r.testCaseTitle,r.participant,r.role,r.mode,statusLabel(r.status).replace(/^\S+\s/,""),r.tsr===null?"Dikecualikan":r.tsr,r.durationSec??"",r.seq??"",r.errorCount??"",r.notes||""].map(escCsv).join(","));
+  });
+  const blob=new Blob(["\uFEFF"+lines.join("\r\n")],{type:"text/csv;charset=utf-8;"});
+  const fn=`data_bersih_usability_dcika_${new Date().toISOString().slice(0,10)}.csv`;
+  try{
+    if(downloads) await downloads.save({filename:fn,data:blob});
+    else { const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=fn; a.click(); }
+  }catch(e){ alert("Export CSV gagal."); }
+}
+
+/* -------- Helper Math HTML Snippets -------- */
+const mFrac=(num,den)=>`<span class="math-frac"><span class="math-num">${num}</span><span class="math-den">${den}</span></span>`;
+const mSum=(top,bot,expr)=>`<span class="math-sum"><span class="math-sum-top">${top}</span><span class="math-sum-sym">∑</span><span class="math-sum-bot">${bot}</span></span><span>${expr}</span>`;
+const mSqrt=(inner)=>`<span class="math-sqrt"><span class="math-rad-sym">√</span><span class="math-radicand">${inner}</span></span>`;
+
+/* -------- Visual Formula Explainer Section -------- */
+function renderVisualFormulaSection(ctx){
+  const sec=el("div","mt-6");
+  sec.id="dash-formulas";
+  const hdr=el("div","flex items-center justify-between gap-3 flex-wrap mb-3");
+  hdr.innerHTML=`<div>
+    <h2 class="text-xl font-bold">📘 Penjelasan Visual &amp; Cara Menghitung Rumus Statistika</h2>
+    <p class="text-xs" style="color:var(--muted)">Setiap rumus di bawah langsung diisi dengan <b>angka aktual</b> dari data yang sedang aktif di Dashboard (langkah substitusi otomatis).</p>
+  </div>`;
+  sec.appendChild(hdr);
+
+  // End-to-end visual pipeline
+  const pipeCard=el("div","card p-4 mb-4");
+  pipeCard.innerHTML=`<div class="text-xs font-bold mb-2 uppercase tracking-wide" style="color:var(--muted)">Alur Perhitungan dari Data Mentah ke Keputusan</div>${svgPipelineDiagram()}`;
+  sec.appendChild(pipeCard);
+
+  // Tabs to filter formulas (in print mode all remain visible via CSS if needed)
+  const tabsBar=el("div","flex gap-2 flex-wrap mb-4 no-print");
+  const tabs=[
+    ["all","Tampilkan Semua"],
+    ["tsr","1. TSR"],
+    ["tot","2. Time on Task"],
+    ["seq","3. SEQ"],
+    ["sus","4. SUS"],
+    ["desc","5. Deskriptif & CI 95%"],
+    ["ttest","6. Uji t & Cohen's d"]
+  ];
+  tabs.forEach(([k,lbl])=>{
+    const b=el("button","seg-btn"+(state.dashFormulaTab===k?" active":""),lbl);
+    b.type="button";
+    b.style.border="1px solid var(--border)";
+    if(state.dashFormulaTab!==k) b.style.background="var(--surf)";
+    b.onclick=()=>{ state.dashFormulaTab=k; state.formDirty=false; render(); };
+    tabsBar.appendChild(b);
+  });
+  sec.appendChild(tabsBar);
+
+  const show=(k)=>state.dashFormulaTab==="all" || state.dashFormulaTab===k;
+  const targetSum=ctx.isMulti ? ctx.aSum : ctx.bSum;
+  const targetLbl=ctx.isMulti ? ctx.afterLabel : ctx.beforeLabel;
+
+  /* --- CARD 1: TSR --- */
+  if(show("tsr")){
+    const c=el("div","formula-card accent-green");
+    const s=targetSum;
+    const numExp=`(${s.success}×1) + (${s.partial}×0.5) + (${s.fail}×0) = ${s.tsrSum.toFixed(1)}`;
+    const tsrVal=s.tsrStats.mean!==null?(s.tsrStats.mean*100).toFixed(2):null;
+    const bTsr=ctx.bSum.tsrStats.mean!==null?(ctx.bSum.tsrStats.mean*100).toFixed(1):null;
+    c.innerHTML=`
+      <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+        <div class="font-bold text-base">1. Task Success Rate (TSR) — <i>Effectiveness</i> (ISO 9241-11)</div>
+        <span class="badge badge-ok">Target Benchmark ≥ 78%</span>
+      </div>
+      <div class="text-xs mb-2" style="color:var(--muted)">Mengukur tingkat keberhasilan pengguna menyelesaikan tugas. Skor bobot: <b>Success = 1</b>, <b>Partial Success = 0.5</b>, <b>Fail = 0</b>. Status <b>Blocked</b> (error teknis) dan <b>N/A</b> (fitur tidak ada) otomatis <b>dikecualikan</b> dari pembilang dan penyebut.</div>
+      <div class="math-box">
+        <div class="math-eq">
+          <b>TSR</b> = ${mFrac(mSum("<i>n</i><sub>valid</sub>","<i>i</i>=1","<i>s<sub>i</sub></i>"),"<i>n</i><sub>valid</sub>")} × 100%
+          &nbsp;=&nbsp;
+          ${mFrac("(<i>S</i> × 1) + (<i>P</i> × 0.5) + (<i>F</i> × 0)","<i>S</i> + <i>P</i> + <i>F</i>")} × 100%
+        </div>
+      </div>
+      <div class="p-3 rounded-xl mb-3" style="background:var(--bg);border:1px solid var(--border)">
+        <div class="text-xs font-bold mb-2" style="color:var(--muted)">Contoh Hitung Langsung — ${esc(targetLbl)}:</div>
+        <div class="flex items-center gap-2 flex-wrap mb-3">
+          <span class="step-chip" style="border-color:var(--brand2)">✅ Success: ${s.success} × 1 = <b>${s.success}</b></span>
+          <span class="font-bold">+</span>
+          <span class="step-chip" style="border-color:#d9a441">🟡 Partial: ${s.partial} × 0.5 = <b>${(s.partial*0.5).toFixed(1)}</b></span>
+          <span class="font-bold">+</span>
+          <span class="step-chip" style="border-color:var(--bad)">❌ Fail: ${s.fail} × 0 = <b>0</b></span>
+          <span class="font-bold ml-1">│</span>
+          <span class="step-chip" style="border-style:dashed;color:var(--muted)">🚫 Blocked: ${s.blocked} &amp; ➖ N/A: ${s.na} (Dikecualikan)</span>
+        </div>
+        <div class="math-eq" style="font-size:.98rem">
+          <b>TSR</b> = ${mFrac(numExp, `${s.success} + ${s.partial} + ${s.fail} = ${s.valid}`)} × 100%
+          = ${s.valid?`${(s.tsrSum/s.valid).toFixed(4)} × 100% = <b style="color:var(--brand2);font-size:1.15em">${tsrVal}%</b>`:`<b>N/A</b>`}
+          ${ctx.isMulti&&bTsr!==null&&tsrVal!==null?`<span class="text-xs ml-2" style="font-family:sans-serif;color:var(--muted)">(Before: ${bTsr}% → Δ = ${(Number(tsrVal)-Number(bTsr))>=0?"+":""}${(Number(tsrVal)-Number(bTsr)).toFixed(1)} poin %)</span>`:""}
+        </div>
+        ${tsrVal!==null?`<div class="mt-3"><div class="kpi-bar-bg" style="height:12px"><div class="kpi-bar-fill" style="width:${Math.min(100,Number(tsrVal))}%;background:${Number(tsrVal)>=78?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:78%"></div></div><div class="flex justify-between text-xs mt-1" style="color:var(--muted)"><span>0%</span><span>Garis Target 78%</span><span>100%</span></div></div>`:""}
+      </div>
+      <div class="text-xs" style="color:var(--muted)">Catatan tambahan: <i>Full Success Rate</i> (hanya menghitung Success penuh = 1) pada ${esc(targetLbl)} adalah <b>${fmtPctVal(s.fullSuccessRate)}</b>. Perbandingan memakai bobot 0.5 untuk Partial sesuai metodologi pengujian usability (Sauro &amp; Lewis).</div>`;
+    sec.appendChild(c);
+  }
+
+  /* --- CARD 2: Time on Task --- */
+  if(show("tot")){
+    const c=el("div","formula-card accent-warn");
+    const d=targetSum.durStats;
+    const sample=d.values.slice(0,6);
+    const sumAll=d.values.reduce((a,b)=>a+b,0);
+    const pctChg=(ctx.isMulti && ctx.bSum.durStats.mean && d.mean!==null)?(((d.mean-ctx.bSum.durStats.mean)/ctx.bSum.durStats.mean)*100):null;
+    c.innerHTML=`
+      <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+        <div class="font-bold text-base">2. Time on Task (ToT) — <i>Efficiency</i> (ISO 9241-11)</div>
+        <span class="badge badge-warn">Lebih Cepat / Rendah = Lebih Efisien</span>
+      </div>
+      <div class="text-xs mb-2" style="color:var(--muted)">Karena distribusi waktu tugas sering miring kanan (<i>right-skewed</i> akibat beberapa partisipan yang bingung lama), tampilkan <b>Mean</b>, <b>Median (Q2)</b>, dan <b>Geometric Mean</b> (rekomendasi Sauro &amp; Lewis) bersama <b>IQR (Q3 − Q1)</b>.</div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        <div class="math-box" style="margin:0"><div class="text-xs font-bold mb-1" style="color:var(--muted)">Arithmetic Mean &amp; Geometric Mean</div>
+          <div class="math-eq" style="font-size:.95rem"><span class="math-bar"><i>t</i></span> = ${mFrac(mSum("<i>n</i>","<i>i</i>=1","<i>t<sub>i</sub></i>"),"<i>n</i>")} &nbsp;&nbsp;|&nbsp;&nbsp; <span class="math-bar"><i>t</i></span><sub>geo</sub> = exp(${mFrac(mSum("<i>n</i>","<i>i</i>=1","ln <i>t<sub>i</sub></i>"),"<i>n</i>")})</div>
+        </div>
+        <div class="math-box" style="margin:0"><div class="text-xs font-bold mb-1" style="color:var(--muted)">Perubahan Relatif Waktu (Efisiensi)</div>
+          <div class="math-eq" style="font-size:.95rem">Δ% = ${mFrac("<span class='math-bar'><i>t</i></span><sub>After</sub> − <span class='math-bar'><i>t</i></span><sub>Before</sub>","<span class='math-bar'><i>t</i></span><sub>Before</sub>")} × 100%</div>
+        </div>
+      </div>
+      <div class="p-3 rounded-xl mb-3" style="background:var(--bg);border:1px solid var(--border)">
+        <div class="text-xs font-bold mb-1" style="color:var(--muted)">Substitusi Angka Aktual — ${esc(targetLbl)} (n = ${d.n}):</div>
+        ${d.n?`
+          <div class="text-xs mono mb-2">Σ t<sub>i</sub> = ${sample.map(v=>v.toFixed(0)).join(" + ")}${d.n>6?` + … (${d.n-6} data lagi)`:""} = <b>${sumAll.toFixed(1)} detik</b></div>
+          <div class="math-eq" style="font-size:.96rem">
+            <span class="math-bar"><i>t</i></span> = ${mFrac(sumAll.toFixed(1),d.n)} = <b>${d.mean.toFixed(2)} dtk</b> (${fmtDurSec(d.mean)})
+            &nbsp;·&nbsp; GeoMean = <b>${fmtNum(d.geoMean,2)} dtk</b>
+            &nbsp;·&nbsp; Median = <b>${fmtNum(d.median,1)} dtk</b>
+            &nbsp;·&nbsp; IQR = ${fmtNum(d.q3,1)} − ${fmtNum(d.q1,1)} = <b>${fmtNum(d.iqr,1)} dtk</b>
+          </div>
+          ${pctChg!==null?`<div class="text-xs mt-2">Perubahan terhadap Before (${fmtNum(ctx.bSum.durStats.mean,1)} dtk): Δ% = (${d.mean.toFixed(1)} − ${ctx.bSum.durStats.mean.toFixed(1)}) / ${ctx.bSum.durStats.mean.toFixed(1)} × 100% = <b style="color:${pctChg<=0?"var(--brand2)":"var(--bad)"}">${pctChg>0?"+":""}${pctChg.toFixed(1)}%</b> (${pctChg<=0?"lebih cepat":"lebih lambat"})</div>`:""}
+          <div class="mt-3">${svgTimeBoxplot(ctx.bSum.durStats,ctx.aSum.durStats,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}</div>
+        `:`<div class="text-xs" style="color:var(--muted)">Belum ada durasi valid pada versi ini.</div>`}
+      </div>`;
+    sec.appendChild(c);
+  }
+
+  /* --- CARD 3: SEQ --- */
+  if(show("seq")){
+    const c=el("div","formula-card");
+    const q=targetSum.seqStats;
+    const freq=[1,2,3,4,5,6,7].map(s=>({s,f:q.values.filter(v=>Math.round(v)===s).length}));
+    const weightedTerms=freq.filter(x=>x.f>0).map(x=>`(${x.f}×${x.s})`).join(" + ");
+    const wSum=q.values.reduce((a,b)=>a+b,0);
+    c.innerHTML=`
+      <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
+        <div class="font-bold text-base">3. Single Ease Question (SEQ) — <i>Satisfaction per Tugas</i></div>
+        <span class="badge badge-brand">Target Benchmark ≥ 5.5 / 7</span>
+      </div>
+      <div class="text-xs mb-2" style="color:var(--muted)">Skala Likert 1 (<i>sangat sulit</i>) hingga 7 (<i>sangat mudah</i>) yang diberikan tepat setelah pengguna menyelesaikan atau mencoba tiap tugas. Tugas <b>Blocked / N/A</b> otomatis dikecualikan.</div>
+      <div class="math-box"><div class="math-eq"><b>SEQ</b> = ${mFrac(mSum("<i>n</i>","<i>i</i>=1","<i>x<sub>i</sub></i>"),"<i>n</i>")} &nbsp;=&nbsp; ${mFrac(mSum("7","<i>k</i>=1","<i>f<sub>k</sub></i> · <i>k</i>"),"<i>n</i>")}</div></div>
+      <div class="p-3 rounded-xl" style="background:var(--bg);border:1px solid var(--border)">
+        <div class="text-xs font-bold mb-2" style="color:var(--muted)">Substitusi Frekuensi Aktual — ${esc(targetLbl)} (n = ${q.n}):</div>
+        ${q.n?`
+          <div class="flex gap-1.5 flex-wrap mb-2">
+            ${freq.map(x=>`<span class="step-chip" style="padding:.22rem .55rem;opacity:${x.f?1:.45}">Skor ${x.s}: <b>${x.f}</b></span>`).join("")}
+          </div>
+          <div class="math-eq" style="font-size:.94rem"><b>SEQ</b> = ${mFrac(weightedTerms||"0",q.n)} = ${mFrac(wSum.toFixed(0),q.n)} = <b style="color:var(--brand);font-size:1.12em">${q.mean.toFixed(2)} / 7</b> &nbsp;<span class="text-xs" style="font-family:sans-serif;color:var(--muted)">(Median: ${fmtNum(q.median,1)}, SD: ${fmtNum(q.sd,2)})</span></div>
+          <div class="mt-3">${svgSeqHistogram(ctx.bSum.seqStats.values,ctx.aSum.seqStats.values,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}</div>
+        `:`<div class="text-xs" style="color:var(--muted)">Belum ada jawaban SEQ valid.</div>`}
+      </div>`;
+    sec.appendChild(c);
+  }
+
+  /* --- CARD 4: SUS (Interactive Respondent Tracer!) --- */
+  if(show("sus")){
+    const c=el("div","formula-card accent-green");
+    const susPool=ctx.sus.filter(s=>Array.isArray(s.answers)&&s.answers.length>=5);
+    if(state.dashTraceSusIdx>=susPool.length) state.dashTraceSusIdx=0;
+    const picked=susPool[state.dashTraceSusIdx] || null;
+    const headerRow=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
+    headerRow.innerHTML=`<div class="font-bold text-base">4. System Usability Scale (SUS) — <i>Brooke (1996) &amp; Sauro-Lewis (2016)</i></div><span class="badge badge-ok">Target Benchmark ≥ 68</span>`;
+    c.appendChild(headerRow);
+
+    const intro=el("div","text-xs mb-2"); intro.style.color="var(--muted)";
+    intro.innerHTML=`Kuesioner kepuasan menyeluruh dengan pernyataan berselang-seling: <b>item positif</b> (umumnya ganjil: Q1, Q3, Q5, Q7, Q9) dihitung <b>(v − 1)</b>; <b>item negatif / reverse</b> (umumnya genap: Q2, Q4, Q6, Q8, Q10) dihitung <b>(5 − v)</b>. Jumlah kontribusi dikalikan faktor <b>100 / (4 × n)</b> (saat n = 10, faktornya <b>2.5</b>) sehingga skor berada pada rentang <b>0–100</b>.`;
+    c.appendChild(intro);
+
+    const mathBox=el("div","math-box");
+    mathBox.innerHTML=`<div class="math-eq"><b>SUS</b> = [ ${mSum("<i>n</i>","<i>i</i>=1","<i>c<sub>i</sub></i>")} ] × ${mFrac("100","4<i>n</i>")} &nbsp;&nbsp;<span class="text-xs" style="font-family:sans-serif;color:var(--muted)">dengan &nbsp;<i>c<sub>i</sub></i> = (<i>v<sub>i</sub></i> − 1) jika positif, &nbsp;<i>c<sub>i</sub></i> = (5 − <i>v<sub>i</sub></i>) jika negatif</span></div>`;
+    c.appendChild(mathBox);
+
+    if(picked){
+      const ctrl=el("div","flex items-center gap-2 flex-wrap my-2.5 text-xs no-print");
+      ctrl.appendChild(el("span","font-bold","Trace langkah responden aktual:"));
+      const sel=document.createElement("select");
+      sel.style.width="auto"; sel.style.padding=".35rem .65rem"; sel.style.fontSize=".8rem";
+      sel.setAttribute("data-no-dirty","true");
+      susPool.forEach((s,idx)=>{
+        const op=document.createElement("option");
+        op.value=idx;
+        op.textContent=`${s.participant} — ${s.prototype} (SUS: ${s.score})`;
+        sel.appendChild(op);
+      });
+      sel.value=state.dashTraceSusIdx;
+      sel.onchange=()=>{ state.dashTraceSusIdx=Number(sel.value); state.formDirty=false; render(); };
+      ctrl.appendChild(sel);
+      c.appendChild(ctrl);
+
+      const nIt=picked.answers.length;
+      const factor=100/(4*nIt);
+      let sumC=0;
+      const rowsHtml=picked.answers.map((v,i)=>{
+        const rev=(i%2===1);
+        const contrib=rev?(5-Number(v)):(Number(v)-1);
+        sumC+=contrib;
+        const pct=(contrib/4)*100;
+        const col=rev?"var(--info)":"var(--brand2)";
+        return `<tr>
+          <td class="font-bold">Q${i+1}</td>
+          <td><span class="badge ${rev?"badge-info":"badge-ok"}">${rev?"Negatif (−)":"Positif (+)"}</span></td>
+          <td class="mono font-bold">${v}</td>
+          <td class="mono text-xs">${rev?`5 − ${v}`:`${v} − 1`} = <b>${contrib}</b></td>
+          <td style="min-width:120px"><div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${pct}%;background:${col}"></div></div></td>
+        </tr>`;
+      }).join("");
+      const finalSus=sumC*factor;
+      const interp=susInterpret(finalSus);
+      const wrapTrace=el("div","p-3 rounded-xl"," ");
+      wrapTrace.style.background="var(--bg)"; wrapTrace.style.border="1px solid var(--border)";
+      wrapTrace.innerHTML=`
+        <div class="text-xs font-bold mb-2" style="color:var(--muted)">Simulasi Hitung: <b>${esc(picked.participant)}</b> (${esc(picked.prototype)})</div>
+        <div class="overflow-x-auto"><table class="dash-mini-table">
+          <tr><th>Item</th><th>Arah</th><th>Skor Mentah (v)</th><th>Rumus Kontribusi (c)</th><th>Bobot (0–4)</th></tr>
+          ${rowsHtml}
+        </table></div>
+        <div class="math-eq mt-3" style="font-size:.98rem">
+          <b>Σ c<sub>i</sub></b> = <b>${sumC}</b> &nbsp;→&nbsp;
+          <b>SUS</b> = ${sumC} × ${mFrac("100",`4 × ${nIt}`)} = ${sumC} × ${factor.toFixed(2)} =
+          <b style="color:var(--brand2);font-size:1.18em">${finalSus.toFixed(1)}</b>
+          &nbsp;<span class="badge badge-ok">Grade ${interp.grade} · ${interp.adjective} · ${interp.acceptability}</span>
+        </div>`;
+      c.appendChild(wrapTrace);
+    } else {
+      const noRaw=el("div","p-3 rounded-xl text-xs","Belum ada data jawaban mentah Q1–Q10 untuk ditelusuri langkah per item. Skor SUS rata-rata yang tersedia tetap ditampilkan pada penggaris skala di bawah.");
+      noRaw.style.background="var(--bg)"; noRaw.style.color="var(--muted)";
+      c.appendChild(noRaw);
+    }
+    const rulerWrap=el("div","mt-3");
+    rulerWrap.innerHTML=`<div class="text-xs font-bold mb-1" style="color:var(--muted)">Posisi Skor SUS Rata-rata pada Curved Grading Scale (Sauro &amp; Lewis, 2016) &amp; Acceptability (Bangor et al., 2009):</div>${svgSusRuler(ctx.bSum.susStats.mean, ctx.isMulti?ctx.aSum.susStats.mean:null, ctx.beforeLabel, ctx.afterLabel)}`;
+    c.appendChild(rulerWrap);
+    sec.appendChild(c);
+  }
+
+  /* --- CARD 5: Descriptive Stats & 95% CI --- */
+  if(show("desc")){
+    const c=el("div","formula-card accent-info");
+    const mMap={
+      tsr:{lbl:"TSR per Partisipan (%)",unit:"%",vals:ctx.partMap.map(p=>ctx.isMulti?p.aTsr:p.bTsr).filter(v=>v!==null).map(v=>v*100)},
+      dur:{lbl:"Rata² Time on Task per Partisipan (dtk)",unit:"s",vals:ctx.partMap.map(p=>ctx.isMulti?p.aDur:p.bDur).filter(v=>v!==null)},
+      seq:{lbl:"Rata² SEQ per Partisipan (1–7)",unit:"",vals:ctx.partMap.map(p=>ctx.isMulti?p.aSeq:p.bSeq).filter(v=>v!==null)},
+      sus:{lbl:"Skor SUS per Responden (0–100)",unit:"",vals:(ctx.isMulti?ctx.aSum:ctx.bSum).susStats.values}
+    };
+    const chosen=mMap[state.dashDescMetric]||mMap.tsr;
+    const st=statDescriptive(chosen.vals);
+
+    const h=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
+    h.appendChild(el("div","font-bold text-base","5. Statistika Deskriptif: Mean, SD, SE &amp; Confidence Interval 95%"));
+    const mSel=document.createElement("select");
+    mSel.className="no-print"; mSel.style.width="auto"; mSel.style.padding=".35rem .65rem"; mSel.style.fontSize=".8rem";
+    mSel.setAttribute("data-no-dirty","true");
+    Object.entries(mMap).forEach(([k,o])=>{ const op=document.createElement("option"); op.value=k; op.textContent=o.lbl; mSel.appendChild(op); });
+    mSel.value=state.dashDescMetric;
+    mSel.onchange=()=>{ state.dashDescMetric=mSel.value; state.formDirty=false; render(); };
+    h.appendChild(mSel);
+    c.appendChild(h);
+
+    const eqBox=el("div","math-box");
+    eqBox.innerHTML=`<div class="math-eq" style="gap:.9rem">
+      <span><i>s</i> = ${mSqrt(mFrac(mSum("<i>n</i>","<i>i</i>=1","(<i>x<sub>i</sub></i> − <span class='math-bar'><i>x</i></span>)²"),"<i>n</i> − 1"))}</span>
+      <span><b>SE</b> = ${mFrac("<i>s</i>",mSqrt("<i>n</i>"))}</span>
+      <span><b>CI 95%</b> = <span class="math-bar"><i>x</i></span> ± <i>t</i><sub>0.025, <i>n</i>−1</sub> · SE</span>
+    </div>`;
+    c.appendChild(eqBox);
+
+    const body=el("div","p-3 rounded-xl"); body.style.background="var(--bg)"; body.style.border="1px solid var(--border)";
+    if(st.n>=2){
+      const sumSq=st.values.reduce((s,v)=>s+Math.pow(v-st.mean,2),0);
+      const preview=st.values.slice(0,6);
+      body.innerHTML=`
+        <div class="text-xs font-bold mb-2" style="color:var(--muted)">Substitusi Aktual — ${esc(chosen.lbl)} (${esc(targetLbl)}, n = ${st.n}):</div>
+        <div class="overflow-x-auto mb-2"><table class="dash-mini-table">
+          <tr><th>#</th><th>Nilai (x<sub>i</sub>)</th><th>Selisih (x<sub>i</sub> − x̄)</th><th>Kuadrat (x<sub>i</sub> − x̄)²</th></tr>
+          ${preview.map((v,i)=>`<tr><td class="mono">${i+1}</td><td class="mono">${v.toFixed(2)}</td><td class="mono">${(v-st.mean)>=0?"+":""}${(v-st.mean).toFixed(2)}</td><td class="mono">${Math.pow(v-st.mean,2).toFixed(2)}</td></tr>`).join("")}
+          ${st.n>6?`<tr><td colspan="4" class="text-xs" style="color:var(--muted)">… (${st.n-6} baris lainnya ikut dihitung)</td></tr>`:""}
+          <tr style="font-weight:700;background:var(--surf)"><td colspan="3">Σ (x<sub>i</sub> − x̄)²</td><td class="mono">${sumSq.toFixed(2)}</td></tr>
+        </table></div>
+        <div class="math-eq" style="font-size:.93rem;gap:.75rem">
+          <span><i>s</i> = ${mSqrt(mFrac(sumSq.toFixed(2),`${st.n} − 1`))} = <b>${st.sd.toFixed(2)}</b></span>
+          <span>SE = ${mFrac(st.sd.toFixed(2),mSqrt(st.n))} = <b>${st.se.toFixed(2)}</b></span>
+          <span><i>t</i><sub>0.025, ${st.n-1}</sub> = <b>${st.tCrit95.toFixed(3)}</b></span>
+          <span>CI 95% = <b>[${st.ciLow.toFixed(2)} , ${st.ciHigh.toFixed(2)}]</b>${chosen.unit}</span>
+        </div>
+        <div class="mt-3">${svgNormalCurve(st, chosen.unit)}</div>`;
+    } else {
+      body.innerHTML=`<div class="text-xs" style="color:var(--muted)">Butuh minimal n = 2 pengamatan untuk menghitung SD, SE, dan CI 95%.</div>`;
+    }
+    c.appendChild(body);
+    sec.appendChild(c);
+  }
+
+  /* --- CARD 6: Paired t-test, Cohen's d, Wilcoxon --- */
+  if(show("ttest")){
+    const c=el("div","formula-card accent-bad");
+    const tMap={tsr:"TSR (%)",dur:"Time on Task (dtk)",seq:"SEQ (1–7)",sus:"SUS (0–100)"};
+    const tt=ctx.tests[state.dashTtestMetric]||ctx.tests.tsr;
+    const h=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
+    h.appendChild(el("div","font-bold text-base",`6. Uji Statistik Perbandingan (${state.dashTestMode==="paired"?"Paired t-test &amp; Wilcoxon":"Welch's t-test"}) + Cohen's d`));
+    const mSel=document.createElement("select");
+    mSel.className="no-print"; mSel.style.width="auto"; mSel.style.padding=".35rem .65rem"; mSel.style.fontSize=".8rem";
+    mSel.setAttribute("data-no-dirty","true");
+    Object.entries(tMap).forEach(([k,l])=>{ const op=document.createElement("option"); op.value=k; op.textContent=l; mSel.appendChild(op); });
+    mSel.value=state.dashTtestMetric;
+    mSel.onchange=()=>{ state.dashTtestMetric=mSel.value; state.formDirty=false; render(); };
+    h.appendChild(mSel);
+    c.appendChild(h);
+
+    const desc=el("div","text-xs mb-2"); desc.style.color="var(--muted)";
+    desc.innerHTML=state.dashTestMode==="paired"
+      ? `Digunakan untuk desain <i>within-subjects</i> (partisipan sama menguji Before &amp; After). Menguji hipotesis nol <b>H₀: μ<sub>d</sub> = 0</b> (tidak ada perbedaan rata-rata) vs <b>H₁: μ<sub>d</sub> ≠ 0</b> pada taraf signifikansi <b>α = 0.05</b> (uji dua arah). Untuk sampel kecil/data ordinal (misal SEQ), periksa juga <b>Wilcoxon Signed-Rank</b>.`
+      : `Digunakan untuk desain <i>between-subjects</i> (kelompok Before &amp; After independen atau variansi tidak sama). Menggunakan koreksi derajat kebebasan Welch-Satterthwaite.`;
+    c.appendChild(desc);
+
+    const eqBox=el("div","math-box");
+    eqBox.innerHTML=state.dashTestMode==="paired"
+      ? `<div class="math-eq" style="gap:.95rem">
+          <span><i>d<sub>i</sub></i> = After − Before</span>
+          <span><i>t</i> = ${mFrac("<span class='math-bar'><i>d</i></span>",mFrac("<i>s<sub>d</sub></i>",mSqrt("<i>n</i>")))}</span>
+          <span>df = <i>n</i> − 1</span>
+          <span>Cohen's <i>d<sub>z</sub></i> = ${mFrac("<span class='math-bar'><i>d</i></span>","<i>s<sub>d</sub></i>")}</span>
+        </div>`
+      : `<div class="math-eq" style="gap:.95rem">
+          <span><i>t</i> = ${mFrac("<span class='math-bar'><i>x</i></span><sub>A</sub> − <span class='math-bar'><i>x</i></span><sub>B</sub>",mSqrt(`${mFrac("<i>s</i><sub>A</sub>²","<i>n</i><sub>A</sub>")} + ${mFrac("<i>s</i><sub>B</sub>²","<i>n</i><sub>B</sub>")}`))}</span>
+          <span>Cohen's <i>d</i> = ${mFrac("<span class='math-bar'><i>x</i></span><sub>A</sub> − <span class='math-bar'><i>x</i></span><sub>B</sub>","<i>s<sub>pooled</sub></i>")}</span>
+        </div>`;
+    c.appendChild(eqBox);
+
+    const body=el("div","p-3 rounded-xl"); body.style.background="var(--bg)"; body.style.border="1px solid var(--border)";
+    if(ctx.isMulti && tt.canTest){
+      const dRows=(tt.mode==="paired" && tt.pairs.length)?`
+        <div class="overflow-x-auto mb-2"><table class="dash-mini-table">
+          <tr><th>Partisipan</th><th>Before</th><th>After</th><th>d<sub>i</sub> = A − B</th><th>(d<sub>i</sub> − d̄)²</th></tr>
+          ${tt.pairs.slice(0,8).map(p=>`<tr><td class="font-bold">${esc(p.participant)}</td><td class="mono">${p.before.toFixed(2)}</td><td class="mono">${p.after.toFixed(2)}</td><td class="mono font-bold" style="color:${p.diff>=0?"var(--brand2)":"var(--bad)"}">${p.diff>=0?"+":""}${p.diff.toFixed(2)}</td><td class="mono">${Math.pow(p.diff-tt.meanDiff,2).toFixed(2)}</td></tr>`).join("")}
+          ${tt.pairs.length>8?`<tr><td colspan="5" class="text-xs" style="color:var(--muted)">… (${tt.pairs.length-8} pasangan lainnya ikut dihitung)</td></tr>`:""}
+        </table></div>`:"";
+      const efAbs=tt.cohenD!==null&&isFinite(tt.cohenD)?Math.min(1.5,Math.abs(tt.cohenD)):1.5;
+      body.innerHTML=`
+        <div class="text-xs font-bold mb-2" style="color:var(--muted)">Substitusi Aktual — ${esc(tMap[state.dashTtestMetric])}:</div>
+        ${dRows}
+        <div class="math-eq" style="font-size:.93rem;gap:.75rem;margin-bottom:.6rem">
+          <span>d̄ = <b>${tt.meanDiff>=0?"+":""}${fmtNum(tt.meanDiff,2)}</b></span>
+          <span>s<sub>d</sub> = <b>${fmtNum(tt.sdDiff,2)}</b></span>
+          <span>SE = <b>${fmtNum(tt.seDiff,2)}</b></span>
+          <span>t = ${mFrac(fmtNum(tt.meanDiff,2),fmtNum(tt.seDiff,2))} = <b style="font-size:1.1em">${fmtNum(tt.tStat,3)}</b></span>
+          <span>df = <b>${fmtNum(tt.df,tt.mode==="paired"?0:1)}</b></span>
+          <span>p = <b style="color:${tt.significant?"var(--brand2)":"var(--warn)"}">${fmtPVal(tt.pValue)}</b></span>
+          <span class="badge ${tt.significant?"badge-ok":"badge-warn"}">${tt.significant?"Signifikan (Tolak H₀)":"Tidak Signifikan (Gagal Tolak H₀)"}</span>
+        </div>
+        ${tt.wilcoxon?`<div class="text-xs mb-2" style="color:var(--muted)">Uji Non-Parametrik <b>Wilcoxon Signed-Rank</b>: W = <b>${tt.wilcoxon.W}</b> (W⁺=${tt.wilcoxon.wPlus}, W⁻=${tt.wilcoxon.wMinus}), p = <b>${fmtPVal(tt.wilcoxon.pApprox)}</b> — ${esc(tt.wilcoxon.note)}.</div>`:""}
+        ${svgTCurve(tt.df, tt.tStat, tt.tCrit95)}
+        <div class="mt-3">
+          <div class="flex justify-between text-xs mb-1"><span><b>Effect Size (Cohen's d):</b> ${fmtNum(tt.cohenD,2)} — <b>${esc(tt.effectLabel)}</b></span><span style="color:var(--muted)">Patokan: 0.2 Kecil · 0.5 Sedang · ≥0.8 Besar</span></div>
+          <div class="kpi-bar-bg" style="height:10px">
+            <div class="kpi-bar-fill" style="width:${(efAbs/1.5)*100}%;background:${Math.abs(tt.cohenD||0)>=0.8?"var(--brand2)":(Math.abs(tt.cohenD||0)>=0.5?"var(--info)":"var(--warn)")}"></div>
+            <div class="kpi-bar-pin" style="left:${(0.2/1.5)*100}%"></div>
+            <div class="kpi-bar-pin" style="left:${(0.5/1.5)*100}%"></div>
+            <div class="kpi-bar-pin" style="left:${(0.8/1.5)*100}%"></div>
+          </div>
+        </div>
+        ${tt.note?`<div class="text-xs mt-2" style="color:var(--muted)">Catatan: ${esc(tt.note)}</div>`:""}`;
+    } else {
+      body.innerHTML=`<div class="text-xs" style="color:var(--muted)">${esc(tt.note||"Upload atau pilih minimal 2 prototype (Before & After) dengan n ≥ 2 untuk melihat substitusi uji-t dan kurva distribusi.")}</div>`;
+    }
+    c.appendChild(body);
+    sec.appendChild(c);
+  }
+
+  return sec;
+}
+
+/* ==================== MAIN VIEW: DASHBOARD ANALISIS & RUMUS ==================== */
+function viewAdminDashboard(){
+  const w=el("div");
+  w.appendChild(adminTabs("dashboard"));
+  const ctx=buildDashboardContext();
+
+  // Print-only report title
+  const printHdr=el("div","print-only mb-4 pb-2");
+  printHdr.style.borderBottom="2px solid #2a2016";
+  printHdr.innerHTML=`<div class="text-lg font-bold">Laporan Dashboard Analisis Usability Testing — D'Cika Prototype</div>
+    <div class="text-xs" style="color:#5a4d3c">Sumber: ${esc(ctx.raw.label)} · Dicetak: ${new Date().toLocaleString("id-ID")} · ${ctx.isMulti?`${esc(ctx.beforeLabel)} → ${esc(ctx.afterLabel)}`:esc(ctx.beforeLabel)}</div>`;
+  w.appendChild(printHdr);
+
+  // Top Header + Export Buttons
+  const top=el("div","flex items-start justify-between gap-3 flex-wrap mb-4");
+  top.innerHTML=`<div>
+    <h1 class="text-xl font-bold">📈 Dashboard Analisis &amp; Rumus Visual</h1>
+    <div class="text-xs" style="color:var(--muted)">Upload data Excel/CSV lengkap untuk perhitungan otomatis (sandbox aman — tidak menimpa data Firebase) atau gunakan data aplikasi aktif.</div>
+  </div>`;
+  const expBtns=el("div","flex gap-2 flex-wrap no-print");
+  const btnXlsx=el("button","btn","⬇ Export Excel Lengkap");
+  btnXlsx.onclick=()=>exportDashboardExcel(ctx);
+  const btnCsv=el("button","btn-outline","⬇ Export CSV");
+  btnCsv.onclick=()=>exportDashboardCsv(ctx);
+  const btnPdf=el("button","btn-outline","🖨 Cetak / Simpan PDF");
+  btnPdf.onclick=()=>window.print();
+  expBtns.append(btnXlsx,btnCsv,btnPdf);
+  top.appendChild(expBtns);
+  w.appendChild(top);
+
+  // Quick anchor pills
+  const anchors=el("div","flex gap-2 flex-wrap mb-4 no-print");
+  [["#dash-kpis","🎯 Ringkasan KPI"],["#dash-charts","📊 Grafik Visual"],["#dash-tables","🗂 Tabel Detail"],["#dash-stats","📐 Uji Statistik"],["#dash-formulas","📘 Cara Hitung & Rumus"]].forEach(([href,lbl])=>{
+    const a=el("a","dash-anchor",lbl);
+    a.href=href;
+    a.onclick=(e)=>{ e.preventDefault(); const t=document.querySelector(href); if(t) t.scrollIntoView({behavior:"smooth",block:"start"}); };
+    anchors.appendChild(a);
+  });
+  w.appendChild(anchors);
+
+  // SOURCE & UPLOAD FULL DATA PANEL
+  const srcCard=el("div","card p-4 mb-5 no-print");
+  const srcTop=el("div","flex items-center justify-between gap-3 flex-wrap mb-3");
+  const seg=el("div","seg-group");
+  [["live",`📡 Data App (${state.results.length} hasil)`],["upload",state.dashUpload?`📂 File Upload (${state.dashUpload.results.length} hasil)`:"📂 Upload Excel / CSV Full"],["demo","🧪 Contoh Simulasi"]].forEach(([k,lbl])=>{
+    const b=el("button","seg-btn"+(state.dashSource===k?" active":""),lbl);
+    b.type="button";
+    b.onclick=()=>{ state.dashSource=k; state.dashUploadErr=""; state.formDirty=false; render(); };
+    seg.appendChild(b);
+  });
+  srcTop.appendChild(seg);
+  const tplBtn=el("button","btn-outline btn-sm","⬇ Template Data Full (.xlsx)");
+  tplBtn.onclick=downloadFullDashboardTemplate;
+  srcTop.appendChild(tplBtn);
+  srcCard.appendChild(srcTop);
+
+  // Dropzone for full Excel/CSV upload
+  const fileIn=document.createElement("input");
+  fileIn.type="file"; fileIn.accept=".xlsx,.xls,.csv"; fileIn.style.display="none";
+  const processFile=async(file)=>{
+    if(!file) return;
+    state.dashUploadErr="";
+    try{
+      const parsed=await parseFullDashboardWorkbook(file);
+      state.dashUpload=parsed;
+      state.dashSource="upload";
+      state.dashBefore=null; state.dashAfter=null;
+      state.dashTraceSusIdx=0;
+      state.formDirty=false;
+      render();
+    }catch(err){
+      state.dashUploadErr=err.message||"Gagal membaca file.";
+      render();
+    }
+  };
+  fileIn.onchange=()=>{ if(fileIn.files[0]){ processFile(fileIn.files[0]); fileIn.value=""; } };
+
+  const dz=el("div","dash-dropzone");
+  dz.innerHTML=`<div class="font-semibold text-sm">⬆ Klik atau seret file Excel/CSV lengkap ke sini untuk dihitung</div>
+    <div class="text-xs mt-1" style="color:var(--muted)">Mendukung <b>hasil_usability_testing.xlsx</b> (export aplikasi ini), multi-sheet Before/After, sheet <b>SUS (Q1–Q10)</b>, dan <b>Wawancara</b>.</div>`;
+  dz.onclick=()=>fileIn.click();
+  dz.ondragover=(e)=>{ e.preventDefault(); dz.classList.add("dragover"); };
+  dz.ondragleave=()=>dz.classList.remove("dragover");
+  dz.ondrop=(e)=>{ e.preventDefault(); dz.classList.remove("dragover"); if(e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]); };
+  srcCard.append(fileIn, dz);
+
+  if(state.dashUploadErr){
+    const errEl=el("div","text-xs mt-2 p-2.5 rounded-lg",`⚠️ ${esc(state.dashUploadErr)}`);
+    errEl.style.background="var(--bad-bg)"; errEl.style.color="var(--bad)";
+    srcCard.appendChild(errEl);
+  }
+  if(state.dashSource==="upload" && state.dashUpload){
+    const infoBar=el("div","flex items-center justify-between gap-2 flex-wrap mt-3 p-2.5 rounded-lg text-xs");
+    infoBar.style.background="var(--brand2-soft)";
+    infoBar.innerHTML=`<div><b>File aktif:</b> ${esc(state.dashUpload.fileName)} · ${esc(state.dashUpload.sheetSummary.join(" | "))}</div>`;
+    const acts=el("div","flex gap-2 flex-wrap");
+    const pushBtn=el("button","btn-outline btn-sm","⇄ Salin ke Data App");
+    pushBtn.onclick=()=>{
+      if(confirm(`Salin ${state.dashUpload.results.length} hasil testing & ${state.dashUpload.susAnswers.length} skor SUS dari file "${state.dashUpload.fileName}" ke data aplikasi (localStorage / Firestore)?`)){
+        const ops=[];
+        state.dashUpload.results.forEach(r=>{ const nr={...r,id:newId("r")}; state.results.push(nr); ops.push({col:"results",id:nr.id,data:nr}); });
+        state.dashUpload.susAnswers.forEach(s=>{ const ns={...s,id:newId("sus")}; state.susAnswers.push(ns); ops.push({col:"susAnswers",id:ns.id,data:ns}); });
+        save(KEY_RESULTS,state.results); save(KEY_SUS,state.susAnswers);
+        commitBatchOps(ops, ()=>{ alert("Berhasil disalin ke data aplikasi!"); state.dashSource="live"; render(); });
+      }
+    };
+    const clearBtn=el("button","btn-danger-outline btn-sm","✕ Hapus Upload");
+    clearBtn.onclick=()=>{ state.dashUpload=null; state.dashSource="live"; state.dashBefore=null; state.dashAfter=null; render(); };
+    acts.append(pushBtn,clearBtn);
+    infoBar.appendChild(acts);
+    srcCard.appendChild(infoBar);
+  }
+  if(state.dashSource==="demo"){
+    const demoBar=el("div","mt-3 p-2.5 rounded-lg text-xs flex items-center justify-between gap-2 flex-wrap");
+    demoBar.style.background="var(--warn-bg)";
+    demoBar.innerHTML=`<span>🧪 <b>Mode Preview Contoh Data Simulasi:</b> menampilkan 10 Customer (paired Before–After) + 2 Admin (After-only). Data asli kamu <b>tidak berubah</b>.</span>`;
+    const backBtn=el("button","btn-outline btn-sm","Kembali ke Data App");
+    backBtn.onclick=()=>{ state.dashSource="live"; state.dashBefore=null; state.dashAfter=null; render(); };
+    demoBar.appendChild(backBtn);
+    srcCard.appendChild(demoBar);
+  }
+  if((ctx.raw.warnings||[]).length && state.dashSource!=="demo"){
+    const wn=el("div","mt-2 p-2.5 rounded-lg text-xs"); wn.style.background="var(--warn-bg)";
+    wn.innerHTML=`<b>Catatan Validasi File:</b><ul class="list-disc pl-4 mt-1">${ctx.raw.warnings.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`;
+    srcCard.appendChild(wn);
+  }
+  // Data quality audit & toggles
+  const dqRow=el("div","flex items-center justify-between gap-3 flex-wrap mt-3 pt-3 text-xs");
+  dqRow.style.borderTop="1px solid var(--border)";
+  const tglWrap=el("div","flex gap-4 flex-wrap items-center");
+  const mkChk=(id,checked,txt,onChg)=>{
+    const lbl=el("label","inline-flex items-center gap-1.5 cursor-pointer");
+    const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=checked; cb.style.width="auto"; cb.setAttribute("data-no-dirty","true");
+    cb.onchange=()=>{ onChg(cb.checked); state.formDirty=false; render(); };
+    lbl.append(cb, el("span","",txt)); return lbl;
+  };
+  tglWrap.append(
+    mkChk("norm",state.dashNormNames,"Normalisasi spasi/kapitalisasi nama",v=>state.dashNormNames=v),
+    mkChk("excl",state.dashEnforceCleanExcl,"Paksa kosongkan Durasi & SEQ untuk Blocked/N/A",v=>state.dashEnforceCleanExcl=v)
+  );
+  dqRow.appendChild(tglWrap);
+  const dqBadges=el("div","flex gap-2 flex-wrap");
+  if(ctx.audit.dupNames.length) dqBadges.appendChild(el("span","badge badge-warn",`⚠️ ${ctx.audit.dupNames.length} variasi penulisan nama sama`));
+  if(ctx.audit.exclWithDurOrSeq>0) dqBadges.appendChild(el("span","badge badge-warn",`⚠️ ${ctx.audit.exclWithDurOrSeq} baris Blocked/N/A punya durasi/SEQ di file`));
+  if(!ctx.audit.dupNames.length && !ctx.audit.exclWithDurOrSeq && ctx.res.length) dqBadges.appendChild(el("span","badge badge-ok","✅ Data bersih"));
+  dqRow.appendChild(dqBadges);
+  srcCard.appendChild(dqRow);
+  w.appendChild(srcCard);
+
+  // Empty state
+  if(!ctx.res.length && !ctx.sus.length){
+    const emp=el("div","card p-8 text-center");
+    emp.innerHTML=`<div class="text-2xl mb-2">📂</div>
+      <div class="font-bold text-base mb-1">Belum ada data untuk dianalisis di Dashboard</div>
+      <div class="text-xs mb-4" style="color:var(--muted)">Upload file Excel/CSV full di atas, mulai sesi testing, atau muat contoh data simulasi untuk mencoba semua grafik &amp; penjelasan rumus.</div>`;
+    const demoTry=el("button","btn","🧪 Coba Contoh Data Simulasi");
+    demoTry.onclick=()=>{ state.dashSource="demo"; state.dashBefore=null; state.dashAfter=null; render(); };
+    emp.appendChild(demoTry);
+    w.appendChild(emp);
+    return w;
+  }
+
+  // FILTER BAR
+  const fBar=el("div","card p-3.5 mb-5 flex items-center gap-3 flex-wrap text-xs no-print");
+  const mkSel=(label,opts,val,onChg)=>{
+    const g=el("div","flex items-center gap-1.5");
+    g.appendChild(el("span","font-bold",label));
+    const s=document.createElement("select");
+    s.style.width="auto"; s.style.padding=".38rem .65rem"; s.style.fontSize=".8rem";
+    s.setAttribute("data-no-dirty","true");
+    opts.forEach(([ov,ot])=>{ const op=document.createElement("option"); op.value=ov; op.textContent=ot; s.appendChild(op); });
+    s.value=val;
+    s.onchange=()=>{ onChg(s.value); state.formDirty=false; render(); };
+    g.appendChild(s); return g;
+  };
+  if(ctx.prototypes.length>1){
+    fBar.appendChild(mkSel("Before:",ctx.prototypes.map(p=>[p,p]),state.dashBefore,v=>{ state.dashBefore=v; }));
+    fBar.appendChild(mkSel("After:",ctx.prototypes.map(p=>[p,p]),state.dashAfter,v=>{ state.dashAfter=v; }));
+    fBar.appendChild(mkSel("Uji Statistik:",[["paired","Paired (Within-Subjects)"],["welch","Welch (Independent)"]],state.dashTestMode,v=>{ state.dashTestMode=v; }));
+  } else {
+    fBar.appendChild(el("span","badge badge-brand",`Prototype: ${esc(ctx.beforeLabel)}`));
+  }
+  if(ctx.modes.length>1) fBar.appendChild(mkSel("Mode:",[["__all__","Semua Mode"],...ctx.modes.map(m=>[m,m])],state.dashModeFilter,v=>{ state.dashModeFilter=v; }));
+  if(ctx.roles.length>1) fBar.appendChild(mkSel("Role/Grup:",[["__all__","Semua Role"],...ctx.roles.map(r=>[r,r])],state.dashRoleFilter,v=>{ state.dashRoleFilter=v; }));
+  w.appendChild(fBar);
+
+  // KPI CARDS
+  const kpiSec=el("div",""); kpiSec.id="dash-kpis";
+  const kpiGrid=el("div","grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-3 print-grid-4");
+  const bm=ctx.bSum, am=ctx.aSum;
+  const deltaChip=(d,unit,higherGood=true)=>{
+    if(d===null || isNaN(d)) return "";
+    const cls=Math.abs(d)<1e-6?"badge-muted":((higherGood?d>0:d<0)?"badge-ok":"badge-bad");
+    return `<span class="badge ${cls}">${d>0?"+":""}${d}${unit}</span>`;
+  };
+
+  // KPI 1: TSR
+  const tsrB=bm.tsrStats.mean!==null?bm.tsrStats.mean*100:null;
+  const tsrA=am.tsrStats.mean!==null?am.tsrStats.mean*100:null;
+  const tsrFocus=ctx.isMulti?tsrA:tsrB;
+  const tsrSt=(ctx.isMulti?am:bm).tsrStats;
+  const k1=el("div","kpi-card-lg");
+  k1.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">EFFECTIVENESS · TSR</div>
+    <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${tsrFocus!==null?tsrFocus.toFixed(1)+"%":"N/A"}</span>${ctx.isMulti&&tsrB!==null&&tsrA!==null?deltaChip(Number((tsrA-tsrB).toFixed(1)),"%",true):""}</div>
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${tsrB!==null?tsrB.toFixed(1)+"%":"N/A"}</b> → After: <b class="mono">${tsrA!==null?tsrA.toFixed(1)+"%":"N/A"}</b></div>`:""}
+    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${tsrFocus!==null?Math.min(100,tsrFocus):0}%;background:${tsrFocus!==null&&tsrFocus>=78?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:78%"></div></div>
+    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>Target ≥78% ${tsrFocus!==null?(tsrFocus>=78?"✅":"⚠️"):""}</span><span>n=${tsrSt.n} valid</span></div>`;
+
+  // KPI 2: Time on Task
+  const durB=bm.durStats.mean, durA=am.durStats.mean;
+  const durFocus=ctx.isMulti?durA:durB;
+  const durSt=(ctx.isMulti?am:bm).durStats;
+  const durPct=(ctx.isMulti && durB && durA!==null)?Number((((durA-durB)/durB)*100).toFixed(1)):null;
+  const k2=el("div","kpi-card-lg");
+  k2.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">EFFICIENCY · TIME ON TASK</div>
+    <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${durFocus!==null?durFocus.toFixed(1)+"s":"N/A"}</span>${durPct!==null?deltaChip(durPct,"%",false):""}</div>
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${fmtNum(durB,1)}s</b> → After: <b class="mono">${fmtNum(durA,1)}s</b></div>`:""}
+    <div class="text-xs" style="color:var(--muted)">Median: <b>${fmtNum(durSt.median,1)}s</b> · GeoMean: <b>${fmtNum(durSt.geoMean,1)}s</b></div>
+    <div class="text-xs" style="color:var(--muted)">SD: ${fmtNum(durSt.sd,1)}s · n=${durSt.n} valid</div>`;
+
+  // KPI 3: SEQ
+  const seqB=bm.seqStats.mean, seqA=am.seqStats.mean;
+  const seqFocus=ctx.isMulti?seqA:seqB;
+  const seqSt=(ctx.isMulti?am:bm).seqStats;
+  const k3=el("div","kpi-card-lg");
+  k3.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">SATISFACTION · SEQ</div>
+    <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${seqFocus!==null?seqFocus.toFixed(2)+"/7":"N/A"}</span>${ctx.isMulti&&seqB!==null&&seqA!==null?deltaChip(Number((seqA-seqB).toFixed(2)),"",true):""}</div>
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${fmtNum(seqB,2)}</b> → After: <b class="mono">${fmtNum(seqA,2)}</b></div>`:""}
+    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${seqFocus!==null?(seqFocus/7)*100:0}%;background:${seqFocus!==null&&seqFocus>=5.5?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:${(5.5/7)*100}%"></div></div>
+    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>Target ≥5.5 ${seqFocus!==null?(seqFocus>=5.5?"✅":"⚠️"):""}</span><span>Med ${fmtNum(seqSt.median,1)}</span></div>`;
+
+  // KPI 4: SUS
+  const susB=bm.susStats.mean, susA=am.susStats.mean;
+  const susFocus=ctx.isMulti?susA:susB;
+  const susSt=(ctx.isMulti?am:bm).susStats;
+  const si=susInterpret(susFocus);
+  const k4=el("div","kpi-card-lg");
+  k4.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">SATISFACTION · SUS</div>
+    <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${susFocus!==null?susFocus.toFixed(1):"N/A"}</span><span class="badge ${si.pass?"badge-ok":"badge-warn"}">Grade ${si.grade}</span>${ctx.isMulti&&susB!==null&&susA!==null?deltaChip(Number((susA-susB).toFixed(1)),"",true):""}</div>
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${fmtNum(susB,1)}</b> → After: <b class="mono">${fmtNum(susA,1)}</b></div>`:""}
+    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${susFocus!==null?Math.min(100,susFocus):0}%;background:${si.pass?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:68%"></div></div>
+    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>${si.acceptability} (≥68)</span><span>n=${susSt.n}</span></div>`;
+
+  kpiGrid.append(k1,k2,k3,k4);
+  kpiSec.appendChild(kpiGrid);
+
+  // Strip summary
+  const strip=el("div","card p-3 mb-5 flex gap-4 flex-wrap items-center justify-between text-xs");
+  strip.innerHTML=`<div class="flex gap-3 flex-wrap">
+    <span>👥 Partisipan: <b>${ctx.partMap.length}</b>${ctx.isMulti?` (${ctx.pairedCount} paired${ctx.afterOnlyCount?`, ${ctx.afterOnlyCount} after-only`:""})`:""}</span>
+    <span>📋 Total baris: <b>${ctx.res.length}</b></span>
+    <span>🚫 Dikecualikan: <b>${bm.excluded+(ctx.isMulti?am.excluded:0)}</b> (Blocked: ${bm.blocked+(ctx.isMulti?am.blocked:0)}, N/A: ${bm.na+(ctx.isMulti?am.na:0)})</span>
+    ${(bm.hasErrors||am.hasErrors)?`<span>⚠️ Error Count: <b>${ctx.isMulti?`${bm.errSum??0} → ${am.errSum??0}`:(bm.errSum??0)}</b></span>`:""}
+    ${ctx.iv.length?`<span>🗣 Wawancara: <b>${ctx.iv.length}</b></span>`:""}
+  </div><span style="color:var(--muted)">Sumber: <b>${esc(ctx.raw.source==="live"?"App Aktif":ctx.raw.source==="demo"?"Simulasi":"File Upload")}</b></span>`;
+  kpiSec.appendChild(strip);
+  w.appendChild(kpiSec);
+
+  // VISUAL CHARTS SECTION
+  const chSec=el("div",""); chSec.id="dash-charts";
+  const cTsr=el("div","card p-4 mb-4");
+  cTsr.innerHTML=`<div class="font-bold text-sm mb-2">📊 Perbandingan Task Success Rate (TSR) per Tugas vs Benchmark 78%</div>${svgBarCompareTsr(ctx.taskComparisons,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
+  chSec.appendChild(cTsr);
+
+  const cGrid1=el("div","grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 print-grid-2");
+  const cStack=el("div","card p-4");
+  cStack.innerHTML=`<div class="font-bold text-sm mb-2">🧱 Komposisi Status Tugas (Termasuk Blocked &amp; N/A)</div>${svgStatusStacked(bm,am,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
+  const cBox=el("div","card p-4");
+  cBox.innerHTML=`<div class="font-bold text-sm mb-2">⏱ Sebaran Time on Task (Boxplot IQR, Median &amp; Mean)</div>${svgTimeBoxplot(bm.durStats,am.durStats,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
+  cGrid1.append(cStack,cBox);
+  chSec.appendChild(cGrid1);
+
+  const cGrid2=el("div","grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 print-grid-2");
+  const cSeq=el("div","card p-4");
+  cSeq.innerHTML=`<div class="font-bold text-sm mb-2">😊 Distribusi Skor SEQ (Likert 1–7 vs Target ≥ 5.5)</div>${svgSeqHistogram(bm.seqStats.values,am.seqStats.values,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
+  const cSusItem=el("div","card p-4");
+  cSusItem.innerHTML=`<div class="font-bold text-sm mb-2">🧩 Kontribusi Rata-rata Tiap Pernyataan SUS (Q1–Q10)</div>${svgSusItemBars(bm.susItems,am.susItems,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
+  cGrid2.append(cSeq,cSusItem);
+  chSec.appendChild(cGrid2);
+
+  // SUS ruler card
+  if(bm.susStats.n || am.susStats.n){
+    const cRuler=el("div","card p-4 mb-4");
+    cRuler.innerHTML=`<div class="font-bold text-sm mb-2">🎯 Posisi Skor SUS pada Skala Grade (Sauro &amp; Lewis) &amp; Acceptability Range</div>${svgSusRuler(bm.susStats.mean, ctx.isMulti?am.susStats.mean:null, ctx.beforeLabel, ctx.afterLabel)}`;
+    chSec.appendChild(cRuler);
+  }
+
+  // Paired dumbbell plot per participant
+  const cSlope=el("div","card p-4 mb-5");
+  const sh=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
+  sh.appendChild(el("div","font-bold text-sm","👤 Pergerakan Skor per Partisipan (Paired Dumbbell Plot)"));
+  const sSel=document.createElement("select");
+  sSel.className="no-print"; sSel.style.width="auto"; sSel.style.padding=".3rem .6rem"; sSel.style.fontSize=".78rem";
+  sSel.setAttribute("data-no-dirty","true");
+  [["tsr","TSR (%)"],["dur","Time on Task (dtk)"],["seq","SEQ (1–7)"],["sus","SUS (0–100)"]].forEach(([k,l])=>{ const op=document.createElement("option"); op.value=k; op.textContent=l; sSel.appendChild(op); });
+  sSel.value=state.dashSlopeMetric;
+  sSel.onchange=()=>{ state.dashSlopeMetric=sSel.value; state.formDirty=false; render(); };
+  sh.appendChild(sSel);
+  cSlope.appendChild(sh);
+  cSlope.insertAdjacentHTML("beforeend", svgPairedSlope(ctx.partMap,state.dashSlopeMetric,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti));
+  chSec.appendChild(cSlope);
+  w.appendChild(chSec);
+
+  // STATISTICAL TESTS & AUTO NARRATIVE
+  const stSec=el("div",""); stSec.id="dash-stats";
+  const stCard=el("div","card p-4 mb-5");
+  stCard.innerHTML=`<div class="flex items-center justify-between gap-2 flex-wrap mb-3">
+    <div class="font-bold text-base">📐 Hasil Uji Statistik Inferensial (${state.dashTestMode==="paired"?"Paired t-test &amp; Wilcoxon Signed-Rank":"Welch's Independent t-test"})</div>
+    <span class="badge badge-info">α = 0.05 (Two-tailed)</span>
+  </div>`;
+  if(ctx.isMulti){
+    const lblMap={tsr:"TSR (%)",dur:"Time on Task (dtk)",seq:"SEQ (1–7)",sus:"SUS (0–100)"};
+    const tbl=document.createElement("table");
+    tbl.className="dash-mini-table";
+    tbl.innerHTML=`<tr><th>Metrik</th><th>n</th><th>Mean B → A</th><th>Δ Mean (95% CI)</th><th>t-hitung (df)</th><th>p-value</th><th>Cohen's d</th><th>Wilcoxon p</th><th>Kesimpulan</th></tr>`+
+      ["tsr","dur","seq","sus"].map(k=>{
+        const t=ctx.tests[k];
+        if(!t.canTest) return `<tr><td><b>${lblMap[k]}</b></td><td class="mono">${t.n}</td><td colspan="7" class="text-xs" style="color:var(--muted)">${esc(t.note)}</td></tr>`;
+        return `<tr>
+          <td><b>${lblMap[k]}</b></td>
+          <td class="mono">${t.n}</td>
+          <td class="mono">${fmtNum(t.meanB,2)} → ${fmtNum(t.meanA,2)}</td>
+          <td class="mono">${t.meanDiff>=0?"+":""}${fmtNum(t.meanDiff,2)} <div class="text-xs" style="color:var(--muted)">[${fmtNum(t.ciLow,1)}, ${fmtNum(t.ciHigh,1)}]</div></td>
+          <td class="mono">${fmtNum(t.tStat,2)} (${fmtNum(t.df,t.mode==="paired"?0:1)})</td>
+          <td class="mono font-bold">${fmtPVal(t.pValue)}</td>
+          <td class="mono">${fmtNum(t.cohenD,2)} <div class="text-xs" style="color:var(--muted)">${esc(t.effectLabel)}</div></td>
+          <td class="mono">${t.wilcoxon?fmtPVal(t.wilcoxon.pApprox):"—"}</td>
+          <td><span class="badge ${t.significant?"badge-ok":"badge-warn"}">${t.significant?"Signifikan ✓":"Tdk Signifikan"}</span></td>
+        </tr>`;
+      }).join("");
+    const tw=el("div","overflow-x-auto mb-3"); tw.appendChild(tbl);
+    stCard.appendChild(tw);
+  } else {
+    stCard.appendChild(el("div","text-xs p-3 rounded-lg mb-3","Upload/pilih minimal 2 prototype (Before & After) untuk mengaktifkan uji hipotesis Paired t-test, Welch t-test, Cohen's d, dan Wilcoxon Signed-Rank."));
+  }
+
+  // Academic Narrative Box
+  const narHtml=generateAcademicNarrative(ctx);
+  const narBox=el("div","narrative-box");
+  const narHead=el("div","flex items-center justify-between gap-2 flex-wrap mb-1.5");
+  narHead.innerHTML=`<span class="text-xs font-bold uppercase tracking-wide" style="color:var(--brand2)">📝 Ringkasan Interpretasi Akademik (Otomatis — siap untuk BAB 4)</span>`;
+  const copyBtn=el("button","btn-outline btn-sm no-print","📋 Salin Teks");
+  copyBtn.onclick=()=>{
+    const plain=narHtml.replace(/<[^>]+>/g,"");
+    if(navigator.clipboard) navigator.clipboard.writeText(plain).then(()=>{ copyBtn.textContent="✓ Tersalin"; setTimeout(()=>copyBtn.textContent="📋 Salin Teks",1500); });
+  };
+  narHead.appendChild(copyBtn);
+  narBox.append(narHead, el("div","",narHtml));
+  stCard.appendChild(narBox);
+  stSec.appendChild(stCard);
+  w.appendChild(stSec);
+
+  // DETAIL TABLES
+  const tbSec=el("div",""); tbSec.id="dash-tables";
+  const tTask=el("div","card p-4 mb-4");
+  tTask.innerHTML=`<div class="font-bold text-sm mb-2">🗂 Tabel Perbandingan Metrik per Task (${ctx.taskComparisons.length} tugas)</div>`;
+  const tt=document.createElement("table"); tt.className="dash-mini-table";
+  tt.innerHTML=`<tr><th>ID</th><th>Tugas</th><th>TSR ${ctx.isMulti?"(B → A)":"(%)"}</th><th>SEQ ${ctx.isMulti?"(B → A)":"(/7)"}</th><th>ToT Mean / Median</th><th>Valid / Excl</th><th>Keterangan</th></tr>`+
+    ctx.taskComparisons.map(t=>{
+      const dTsr=(ctx.isMulti&&t.bm.tsrStats.mean!==null&&t.am.tsrStats.mean!==null)?Number(((t.am.tsrStats.mean-t.bm.tsrStats.mean)*100).toFixed(1)):null;
+      const durTxt=ctx.isMulti
+        ? `${fmtNum(t.bm.durStats.mean,1)}s / ${fmtNum(t.bm.durStats.median,1)}s → ${fmtNum(t.am.durStats.mean,1)}s / ${fmtNum(t.am.durStats.median,1)}s`
+        : `${fmtNum(t.bm.durStats.mean,1)}s / ${fmtNum(t.bm.durStats.median,1)}s`;
+      return `<tr>
+        <td><span class="badge">${esc(t.conditionId)}</span></td>
+        <td><b>${esc(t.title)}</b></td>
+        <td class="mono">${fmtPctVal(t.bm.tsrStats.mean)}${ctx.isMulti?` → ${fmtPctVal(t.am.tsrStats.mean)} ${dTsr!==null?deltaChip(dTsr,"%",true):""}`:""}</td>
+        <td class="mono">${fmtNum(t.bm.seqStats.mean,2)}${ctx.isMulti?` → ${fmtNum(t.am.seqStats.mean,2)}`:""}</td>
+        <td class="mono text-xs">${durTxt}</td>
+        <td class="mono text-xs">${ctx.isMulti?`${t.bm.valid}/${t.bm.excluded} → ${t.am.valid}/${t.am.excluded}`:`${t.bm.valid}/${t.bm.excluded}`}</td>
+        <td class="text-xs" style="color:var(--muted)">${esc(ctx.isMulti?t.note:"Single prototype")}</td>
+      </tr>`;
+    }).join("");
+  const ttw=el("div","overflow-x-auto"); ttw.appendChild(tt); tTask.appendChild(ttw);
+  tbSec.appendChild(tTask);
+
+  const tPart=el("div","card p-4 mb-5");
+  tPart.innerHTML=`<div class="font-bold text-sm mb-2">👥 Tabel Ringkasan per Partisipan (${ctx.partMap.length} partisipan)</div>`;
+  const tp=document.createElement("table"); tp.className="dash-mini-table";
+  tp.innerHTML=`<tr><th>Partisipan</th><th>Role</th><th>Status</th><th>TSR ${ctx.isMulti?"(B → A)":"(%)"}</th><th>ToT ${ctx.isMulti?"(B → A)":"(s)"}</th><th>SEQ ${ctx.isMulti?"(B → A)":"(/7)"}</th><th>SUS ${ctx.isMulti?"(B → A)":"(/100)"}</th><th>Blocked / N/A</th></tr>`+
+    ctx.partMap.map(p=>`<tr>
+      <td><b>${esc(p.participant)}</b></td>
+      <td class="text-xs">${esc(p.role)}</td>
+      <td><span class="badge ${p.pairStatus==="Paired"?"badge-ok":(p.pairStatus==="After-only"?"badge-info":"badge-muted")}">${esc(p.pairStatus)}</span></td>
+      <td class="mono">${fmtPctVal(p.bTsr)}${ctx.isMulti?` → ${fmtPctVal(p.aTsr)}`:""}</td>
+      <td class="mono">${fmtNum(p.bDur,1)}s${ctx.isMulti?` → ${fmtNum(p.aDur,1)}s`:""}</td>
+      <td class="mono">${fmtNum(p.bSeq,2)}${ctx.isMulti?` → ${fmtNum(p.aSeq,2)}`:""}</td>
+      <td class="mono">${fmtNum(p.bSus,1)}${ctx.isMulti?` → ${fmtNum(p.aSus,1)}`:""}</td>
+      <td class="mono text-xs">${ctx.isMulti?`B:${p.bBlocked}/${p.bNa} | A:${p.aBlocked}/${p.aNa}`:`${p.bBlocked}/${p.bNa}`}</td>
+    </tr>`).join("");
+  const tpw=el("div","overflow-x-auto"); tpw.appendChild(tp); tPart.appendChild(tpw);
+  tbSec.appendChild(tPart);
+  w.appendChild(tbSec);
+
+  // VISUAL FORMULA EXPLANATION SECTION
+  w.appendChild(renderVisualFormulaSection(ctx));
+
+  return w;
 }
 
 /* Deteksi interaksi input agar auto-sync tidak menghapus ketikan pengguna */
