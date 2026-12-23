@@ -800,6 +800,7 @@ let state={
   lastSusProto:null,
   importModal:null,
   dashSource:"live",
+  dashLiveSnapshot:null,
   dashUpload:null,
   dashUploadErr:"",
   dashBefore:null,
@@ -5276,17 +5277,44 @@ async function downloadFullDashboardTemplate(){
 }
 
 /* -------- Assemble Active Dashboard Context -------- */
+/* Menyalin (deep copy) data aplikasi asli ke "kotak pasir" Dashboard.
+   Dashboard TIDAK PERNAH memegang referensi langsung ke state.results/susAnswers/interview —
+   selalu lewat salinan ini, agar "Clear All Data Dashboard" hanya menghapus salinannya
+   dan data asli (Hasil & Export, SUS, Wawancara) tetap 100% aman. */
+function copyLiveDataToDashboard(){
+  state.dashLiveSnapshot={
+    results:JSON.parse(JSON.stringify(state.results||[])),
+    susAnswers:JSON.parse(JSON.stringify(state.susAnswers||[])),
+    interview:JSON.parse(JSON.stringify(state.interview||[])),
+    copiedAt:Date.now()
+  };
+}
+
 function getDashboardRawSource(){
   if(state.dashSource==="upload" && state.dashUpload) return {source:"upload", label:state.dashUpload.fileName, ...state.dashUpload};
   if(state.dashSource==="demo") return {source:"demo", ...buildDashboardDemoData()};
+  // source === "live": hanya pakai SALINAN, bukan data asli langsung.
+  if(state.dashLiveSnapshot){
+    return {
+      source:"live",
+      label:"Copy Data Aplikasi (disalin ke sandbox Dashboard)",
+      results:state.dashLiveSnapshot.results,
+      susAnswers:state.dashLiveSnapshot.susAnswers,
+      interview:state.dashLiveSnapshot.interview,
+      copiedAt:state.dashLiveSnapshot.copiedAt,
+      warnings:[],
+      sheetSummary:[]
+    };
+  }
   return {
     source:"live",
-    label:"Data Aplikasi Aktif (Firestore / LocalStorage)",
-    results:state.results,
-    susAnswers:state.susAnswers,
-    interview:state.interview,
+    label:"Data Aplikasi (belum disalin ke Dashboard)",
+    results:[],
+    susAnswers:[],
+    interview:[],
     warnings:[],
-    sheetSummary:[]
+    sheetSummary:[],
+    liveNotCopied:true
   };
 }
 
@@ -6521,6 +6549,7 @@ function renderVisualFormulaSection(ctx){
 /* ==================== MAIN VIEW: DASHBOARD ANALISIS & RUMUS ==================== */
 function resetDashboardState(){
   state.dashSource="live";
+  state.dashLiveSnapshot=null;
   state.dashUpload=null;
   state.dashUploadErr="";
   state.dashBefore=null;
@@ -6565,7 +6594,7 @@ function viewAdminDashboard(){
   btnPdf.onclick=()=>window.print();
   const btnClearDash=el("button","btn-danger-outline","🗑 Clear All Data Dashboard");
   btnClearDash.onclick=()=>{
-    if(confirm("Reset semua pengaturan & data sandbox Dashboard ke kondisi awal?\n\nIni akan menghapus: file Excel/CSV yang di-upload ke sandbox, pilihan Before/After, filter Mode/Role, mode uji statistik, dan pengaturan lainnya di halaman Dashboard ini.\n\nData hasil testing asli (Hasil & Export, SUS, Wawancara) TIDAK ikut terhapus dan tetap aman.")){
+    if(confirm("Reset semua pengaturan & data sandbox Dashboard ke kondisi awal?\n\nIni akan menghapus: salinan (copy) Data Aplikasi yang dimuat ke Dashboard, file Excel/CSV yang di-upload ke sandbox, pilihan Before/After, filter Mode/Role, mode uji statistik, dan pengaturan lainnya di halaman Dashboard ini.\n\nSemua yang dihapus di atas HANYA ada di sandbox Dashboard. Data hasil testing asli (Hasil & Export, SUS, Wawancara) TIDAK ikut terhapus dan tetap 100% aman — kamu bisa memuat ulang copy-nya kapan saja.")){
       resetDashboardState();
       render();
     }
@@ -6588,7 +6617,7 @@ function viewAdminDashboard(){
   const srcCard=el("div","card p-4 mb-5 no-print");
   const srcTop=el("div","flex items-center justify-between gap-3 flex-wrap mb-3");
   const seg=el("div","seg-group");
-  [["live",`📡 Data App (${state.results.length} hasil)`],["upload",state.dashUpload?`📂 File Upload (${state.dashUpload.results.length} hasil)`:"📂 Upload Excel / CSV Full"],["demo","🧪 Contoh Simulasi"]].forEach(([k,lbl])=>{
+  [["live",state.dashLiveSnapshot?`📡 Data App (copy: ${state.dashLiveSnapshot.results.length} hasil)`:"📡 Data App (belum disalin)"],["upload",state.dashUpload?`📂 File Upload (${state.dashUpload.results.length} hasil)`:"📂 Upload Excel / CSV Full"],["demo","🧪 Contoh Simulasi"]].forEach(([k,lbl])=>{
     const b=el("button","seg-btn"+(state.dashSource===k?" active":""),lbl);
     b.type="button";
     b.onclick=()=>{ state.dashSource=k; state.dashUploadErr=""; state.formDirty=false; render(); };
@@ -6647,7 +6676,7 @@ function viewAdminDashboard(){
         state.dashUpload.results.forEach(r=>{ const nr={...r,id:newId("r")}; state.results.push(nr); ops.push({col:"results",id:nr.id,data:nr}); });
         state.dashUpload.susAnswers.forEach(s=>{ const ns={...s,id:newId("sus")}; state.susAnswers.push(ns); ops.push({col:"susAnswers",id:ns.id,data:ns}); });
         save(KEY_RESULTS,state.results); save(KEY_SUS,state.susAnswers);
-        commitBatchOps(ops, ()=>{ alert("Berhasil disalin ke data aplikasi!"); state.dashSource="live"; render(); });
+        commitBatchOps(ops, ()=>{ alert("Berhasil disalin ke data aplikasi!"); state.dashSource="live"; copyLiveDataToDashboard(); render(); });
       }
     };
     const clearBtn=el("button","btn-danger-outline btn-sm","✕ Hapus Upload");
@@ -6655,6 +6684,33 @@ function viewAdminDashboard(){
     acts.append(pushBtn,clearBtn);
     infoBar.appendChild(acts);
     srcCard.appendChild(infoBar);
+  }
+  if(state.dashSource==="live"){
+    const liveBar=el("div","flex items-center justify-between gap-2 flex-wrap mt-3 p-2.5 rounded-lg text-xs");
+    if(state.dashLiveSnapshot){
+      liveBar.style.background="var(--brand2-soft)";
+      const t=new Date(state.dashLiveSnapshot.copiedAt);
+      const hh=String(t.getHours()).padStart(2,"0"), mm=String(t.getMinutes()).padStart(2,"0");
+      liveBar.innerHTML=`<div>✅ <b>Copy aktif:</b> ${state.dashLiveSnapshot.results.length} hasil, ${state.dashLiveSnapshot.susAnswers.length} skor SUS, ${state.dashLiveSnapshot.interview.length} wawancara — disalin pukul ${hh}:${mm}. Data asli tidak tersentuh; Dashboard hanya bekerja dari salinan ini.</div>`;
+      const acts=el("div","flex gap-2 flex-wrap");
+      const refreshBtn=el("button","btn-outline btn-sm","🔄 Perbarui Copy");
+      refreshBtn.onclick=()=>{ copyLiveDataToDashboard(); render(); };
+      const delCopyBtn=el("button","btn-danger-outline btn-sm","✕ Hapus Copy di Dashboard");
+      delCopyBtn.onclick=()=>{
+        if(confirm("Hapus salinan Data Aplikasi dari sandbox Dashboard?\n\nIni hanya menghapus copy di Dashboard. Data asli (Hasil & Export, SUS, Wawancara) tetap aman dan tidak berubah.")){
+          state.dashLiveSnapshot=null; state.dashBefore=null; state.dashAfter=null; render();
+        }
+      };
+      acts.append(refreshBtn,delCopyBtn);
+      liveBar.appendChild(acts);
+    } else {
+      liveBar.style.background="var(--warn-bg)";
+      liveBar.innerHTML=`<div>📡 <b>Data Aplikasi belum disalin ke Dashboard.</b> Tekan tombol di samping untuk membuat copy dari data asli (Hasil &amp; Export, SUS, Wawancara) ke sandbox Dashboard. Data asli tidak pernah diubah oleh Dashboard.</div>`;
+      const copyBtn=el("button","btn btn-sm","📥 Salin Data Aplikasi ke Dashboard");
+      copyBtn.onclick=()=>{ copyLiveDataToDashboard(); render(); };
+      liveBar.appendChild(copyBtn);
+    }
+    srcCard.appendChild(liveBar);
   }
   if(state.dashSource==="demo"){
     const demoBar=el("div","mt-3 p-2.5 rounded-lg text-xs flex items-center justify-between gap-2 flex-wrap");
@@ -6696,12 +6752,21 @@ function viewAdminDashboard(){
   // Empty state
   if(!ctx.res.length && !ctx.sus.length){
     const emp=el("div","card p-8 text-center");
-    emp.innerHTML=`<div class="text-2xl mb-2">📂</div>
-      <div class="font-bold text-base mb-1">Belum ada data untuk dianalisis di Dashboard</div>
-      <div class="text-xs mb-4" style="color:var(--muted)">Upload file Excel/CSV full di atas, mulai sesi testing, atau muat contoh data simulasi untuk mencoba semua grafik &amp; penjelasan rumus.</div>`;
-    const demoTry=el("button","btn","🧪 Coba Contoh Data Simulasi");
-    demoTry.onclick=()=>{ state.dashSource="demo"; state.dashBefore=null; state.dashAfter=null; render(); };
-    emp.appendChild(demoTry);
+    if(ctx.raw.liveNotCopied){
+      emp.innerHTML=`<div class="text-2xl mb-2">📡</div>
+        <div class="font-bold text-base mb-1">Data Aplikasi belum disalin ke Dashboard</div>
+        <div class="text-xs mb-4" style="color:var(--muted)">Tekan tombol "📥 Salin Data Aplikasi ke Dashboard" di panel sumber data di atas untuk membuat copy dari Hasil &amp; Export, SUS, dan Wawancara. Data asli tidak pernah diubah oleh Dashboard.</div>`;
+      const copyNow=el("button","btn","📥 Salin Data Aplikasi Sekarang");
+      copyNow.onclick=()=>{ copyLiveDataToDashboard(); render(); };
+      emp.appendChild(copyNow);
+    } else {
+      emp.innerHTML=`<div class="text-2xl mb-2">📂</div>
+        <div class="font-bold text-base mb-1">Belum ada data untuk dianalisis di Dashboard</div>
+        <div class="text-xs mb-4" style="color:var(--muted)">Upload file Excel/CSV full di atas, mulai sesi testing, atau muat contoh data simulasi untuk mencoba semua grafik &amp; penjelasan rumus.</div>`;
+      const demoTry=el("button","btn","🧪 Coba Contoh Data Simulasi");
+      demoTry.onclick=()=>{ state.dashSource="demo"; state.dashBefore=null; state.dashAfter=null; render(); };
+      emp.appendChild(demoTry);
+    }
     w.appendChild(emp);
     return w;
   }
