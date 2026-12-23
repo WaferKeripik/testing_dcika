@@ -6519,6 +6519,25 @@ function renderVisualFormulaSection(ctx){
 }
 
 /* ==================== MAIN VIEW: DASHBOARD ANALISIS & RUMUS ==================== */
+function resetDashboardState(){
+  state.dashSource="live";
+  state.dashUpload=null;
+  state.dashUploadErr="";
+  state.dashBefore=null;
+  state.dashAfter=null;
+  state.dashProtoFilter="__all__";
+  state.dashModeFilter="__all__";
+  state.dashRoleFilter="__all__";
+  state.dashTestMode="paired";
+  state.dashNormNames=true;
+  state.dashEnforceCleanExcl=true;
+  state.dashSlopeMetric="tsr";
+  state.dashTraceSusIdx=0;
+  state.dashDescMetric="tsr";
+  state.dashTtestMetric="tsr";
+  state.dashFormulaTab="all";
+}
+
 function viewAdminDashboard(){
   const w=el("div");
   w.appendChild(adminTabs("dashboard"));
@@ -6544,7 +6563,14 @@ function viewAdminDashboard(){
   btnCsv.onclick=()=>exportDashboardCsv(ctx);
   const btnPdf=el("button","btn-outline","🖨 Cetak / Simpan PDF");
   btnPdf.onclick=()=>window.print();
-  expBtns.append(btnXlsx,btnCsv,btnPdf);
+  const btnClearDash=el("button","btn-danger-outline","🗑 Clear All Data Dashboard");
+  btnClearDash.onclick=()=>{
+    if(confirm("Reset semua pengaturan & data sandbox Dashboard ke kondisi awal?\n\nIni akan menghapus: file Excel/CSV yang di-upload ke sandbox, pilihan Before/After, filter Mode/Role, mode uji statistik, dan pengaturan lainnya di halaman Dashboard ini.\n\nData hasil testing asli (Hasil & Export, SUS, Wawancara) TIDAK ikut terhapus dan tetap aman.")){
+      resetDashboardState();
+      render();
+    }
+  };
+  expBtns.append(btnXlsx,btnCsv,btnPdf,btnClearDash);
   top.appendChild(expBtns);
   w.appendChild(top);
 
