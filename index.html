@@ -5518,11 +5518,12 @@ function buildDashboardContext(){
 }
 
 /* -------- Theme-Aware Interactive SVG Charts -------- */
+/* -------- Theme-Aware Interactive SVG Charts -------- */
 function svgBarCompareTsr(taskComps, bLabel, aLabel, isMulti){
   const list=taskComps.slice(0,18);
   if(!list.length) return `<div class="text-xs p-4 text-center" style="color:var(--muted)">Belum ada data tugas.</div>`;
   const rowH=isMulti?38:28;
-  const padL=185, padR=54, padT=34, padB=28;
+  const padL=185, padR=54, padT=20, padB=28;
   const W=740, plotW=W-padL-padR, H=padT+list.length*rowH+padB;
   const xOf=(pct)=>padL+(pct/100)*plotW;
 
@@ -5532,10 +5533,6 @@ function svgBarCompareTsr(taskComps, bLabel, aLabel, isMulti){
     body+=`<line x1="${x}" y1="${padT-6}" x2="${x}" y2="${H-padB}" stroke="var(--border)" stroke-width="1"/>`;
     body+=`<text x="${x}" y="${H-padB+16}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${v}%</text>`;
   });
-  // Benchmark 78%
-  const bx=xOf(78);
-  body+=`<line x1="${bx}" y1="${padT-14}" x2="${bx}" y2="${H-padB}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.7"/>`;
-  body+=`<text x="${bx}" y="${padT-18}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text)">Target ≥78%</text>`;
 
   list.forEach((t,i)=>{
     const y=padT+i*rowH;
@@ -5571,7 +5568,7 @@ function svgBarCompareTsr(taskComps, bLabel, aLabel, isMulti){
   return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${body}</svg></div>
   <div class="flex gap-4 text-xs mt-2 flex-wrap" style="color:var(--muted)">
     ${isMulti?`<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--brand);vertical-align:middle;margin-right:4px"></span>${esc(bLabel)}</span><span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--brand2);vertical-align:middle;margin-right:4px"></span>${esc(aLabel)}</span>`:`<span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:var(--brand2);vertical-align:middle;margin-right:4px"></span>${esc(bLabel)}</span>`}
-    <span>┆ Garis putus-putus = Benchmark TSR 78%</span>
+    <span>Perbandingan langsung antar versi (tanpa benchmark eksternal)</span>
   </div>`;
 }
 
@@ -5630,7 +5627,6 @@ function svgTimeBoxplot(bStats, aStats, bLabel, aLabel, isMulti){
     const lbl=g.lbl.length>20?g.lbl.slice(0,19)+"…":g.lbl;
     out+=`<text x="${padL-10}" y="${cy-4}" text-anchor="end" font-size="11" font-weight="700" fill="var(--text)">${esc(lbl)}</text>`;
     out+=`<text x="${padL-10}" y="${cy+11}" text-anchor="end" font-size="9.5" fill="var(--muted)">n=${st.n} · Med ${fmtNum(st.median,1)}s</text>`;
-    // Individual dots (subtle strip plot)
     const dotArr=st.values.slice(0,120);
     dotArr.forEach((v,di)=>{
       const j=((di*37)%11-5)*1.5;
@@ -5638,15 +5634,11 @@ function svgTimeBoxplot(bStats, aStats, bLabel, aLabel, isMulti){
     });
     const xMin=xOf(st.min), xQ1=xOf(st.q1), xMed=xOf(st.median), xQ3=xOf(st.q3), xMax=xOf(st.max), xMean=xOf(st.mean);
     const tip=`<b>${esc(g.lbl)} — Time on Task</b><br/>Min: ${fmtNum(st.min,1)} dtk · Q1: ${fmtNum(st.q1,1)} dtk<br/>Median: <b>${fmtNum(st.median,1)} dtk</b> · Mean: <b>${fmtNum(st.mean,1)} dtk</b><br/>Q3: ${fmtNum(st.q3,1)} dtk · Max: ${fmtNum(st.max,1)} dtk (SD: ${fmtNum(st.sd,1)})`;
-    // Whiskers
     out+=`<line x1="${xMin}" y1="${cy}" x2="${xMax}" y2="${cy}" stroke="${g.col}" stroke-width="2" opacity="0.8"/>`;
     out+=`<line x1="${xMin}" y1="${cy-8}" x2="${xMin}" y2="${cy+8}" stroke="${g.col}" stroke-width="2"/>`;
     out+=`<line x1="${xMax}" y1="${cy-8}" x2="${xMax}" y2="${cy+8}" stroke="${g.col}" stroke-width="2"/>`;
-    // Box IQR
     out+=`<rect x="${xQ1}" y="${cy-13}" width="${Math.max(3,xQ3-xQ1)}" height="26" rx="4" fill="${g.col}" opacity="0.32" stroke="${g.col}" stroke-width="2" data-tip="${esc(tip)}" style="cursor:pointer"/>`;
-    // Median line
     out+=`<line x1="${xMed}" y1="${cy-13}" x2="${xMed}" y2="${cy+13}" stroke="var(--text)" stroke-width="2.6"/>`;
-    // Mean diamond
     out+=`<polygon points="${xMean},${cy-7} ${xMean+6},${cy} ${xMean},${cy+7} ${xMean-6},${cy}" fill="#fff" stroke="${g.col}" stroke-width="2" data-tip="${esc(tip)}" style="cursor:pointer"/>`;
   });
   return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
@@ -5661,7 +5653,7 @@ function svgSeqHistogram(bVals, aVals, bLabel, aLabel, isMulti){
   const bCnts=scores.map(s=>cntOf(bVals,s));
   const aCnts=scores.map(s=>cntOf(aVals,s));
   const maxC=Math.max(1,...bCnts,...(isMulti?aCnts:[0]));
-  const W=560, H=210, padL=36, padR=20, padT=26, padB=34;
+  const W=560, H=200, padL=36, padR=20, padT=14, padB=34;
   const plotW=W-padL-padR, plotH=H-padT-padB;
   const grpW=plotW/7;
   const yOf=(c)=>padT+plotH-(c/maxC)*plotH;
@@ -5673,10 +5665,6 @@ function svgSeqHistogram(bVals, aVals, bLabel, aLabel, isMulti){
     out+=`<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="var(--border)" stroke-width="1"/>`;
     out+=`<text x="${padL-6}" y="${y+4}" text-anchor="end" font-size="10" fill="var(--muted)">${v}</text>`;
   }
-  // Benchmark 5.5
-  const bmX=padL+(5.0)*grpW; // midpoint between 5 (index 4->center 4.5) and 6 (center 5.5) = 5.0*grpW
-  out+=`<line x1="${bmX}" y1="${padT-10}" x2="${bmX}" y2="${padT+plotH}" stroke="var(--text)" stroke-width="1.5" stroke-dasharray="4 3"/>`;
-  out+=`<text x="${bmX}" y="${padT-14}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text)">Target ≥5.5</text>`;
 
   scores.forEach((s,i)=>{
     const gx=padL+i*grpW;
@@ -5725,18 +5713,12 @@ function svgSusRuler(bAvg, aAvg, bLabel, aLabel){
     out+=`<rect x="${x}" y="${barY}" width="${w}" height="${barH}" fill="${bd.col}" stroke="var(--surf)" stroke-width="0.8"/>`;
     if(w>18) out+=`<text x="${x+w/2}" y="${barY+17}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${bd.g}</text>`;
   });
-  // Acceptability brackets underneath
   out+=`<line x1="${xOf(0)}" y1="${barY+36}" x2="${xOf(50)}" y2="${barY+36}" stroke="#c95b52" stroke-width="2"/>`;
   out+=`<text x="${xOf(25)}" y="${barY+50}" text-anchor="middle" font-size="9.5" fill="var(--muted)">Not Acceptable (&lt;50)</text>`;
   out+=`<line x1="${xOf(50)}" y1="${barY+36}" x2="${xOf(70)}" y2="${barY+36}" stroke="#d9a441" stroke-width="2"/>`;
   out+=`<text x="${xOf(60)}" y="${barY+50}" text-anchor="middle" font-size="9.5" fill="var(--muted)">Marginal</text>`;
   out+=`<line x1="${xOf(70)}" y1="${barY+36}" x2="${xOf(100)}" y2="${barY+36}" stroke="#4c8759" stroke-width="2"/>`;
   out+=`<text x="${xOf(85)}" y="${barY+50}" text-anchor="middle" font-size="9.5" fill="var(--muted)">Acceptable (≥70)</text>`;
-  // Benchmark 68
-  const bx=xOf(68);
-  out+=`<line x1="${bx}" y1="${barY-8}" x2="${bx}" y2="${barY+barH+8}" stroke="var(--text)" stroke-width="1.6" stroke-dasharray="3 2"/>`;
-  out+=`<text x="${bx}" y="${barY+barH+20}" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text)">68</text>`;
-  // Pins
   const drawPin=(val,lbl,col,yShift)=>{
     if(val===null || isNaN(val)) return;
     const x=xOf(val);
@@ -5748,8 +5730,8 @@ function svgSusRuler(bAvg, aAvg, bLabel, aLabel){
     out+=`<text x="${Math.max(56,Math.min(W-56,x))}" y="${ty-4}" text-anchor="middle" font-size="10.2" font-weight="700" fill="#fff">${val.toFixed(1)} (${susGrade(val)})</text>`;
   };
   const close=(bAvg!==null && aAvg!==null && Math.abs(bAvg-aAvg)<16);
-  drawPin(bAvg, bLabel||"Before", "#b4753c", close?22:0);
-  drawPin(aAvg, aLabel||"After", "#4a6f3d", 0);
+  drawPin(bAvg, bLabel||"As-Is", "#b4753c", close?22:0);
+  drawPin(aAvg, aLabel||"To-Be", "#4a6f3d", 0);
   return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>`;
 }
 
@@ -5827,7 +5809,7 @@ function svgPairedSlope(partMap, metricKey, bLabel, aLabel, isMulti){
       out+=`<circle cx="${xOf(bv)}" cy="${cy}" r="5" fill="var(--brand)" stroke="var(--surf)" stroke-width="1.5" data-tip="${esc(`<b>${p.participant}</b> (${p.role})<br/>${bLabel}: ${cfg.fmt(bv)}`)}" style="cursor:pointer"/>`;
     }
     if(isMulti && av!==null){
-      out+=`<circle cx="${xOf(av)}" cy="${cy}" r="5" fill="var(--brand2)" stroke="var(--surf)" stroke-width="1.5" data-tip="${esc(`<b>${p.participant}</b> (${p.role})<br/>${aLabel}: ${cfg.fmt(av)}${bv===null?" (After-only / tanpa data Before)":""}`)}" style="cursor:pointer"/>`;
+      out+=`<circle cx="${xOf(av)}" cy="${cy}" r="5" fill="var(--brand2)" stroke="var(--surf)" stroke-width="1.5" data-tip="${esc(`<b>${p.participant}</b> (${p.role})<br/>${aLabel}: ${cfg.fmt(av)}${bv===null?" (After-only / tanpa data As-Is)":""}`)}" style="cursor:pointer"/>`;
     }
   });
   return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
@@ -5897,7 +5879,6 @@ function svgTCurve(df, tStat, tCrit){
   }
   out+=`<path d="${curve.join(" ")}" fill="none" stroke="var(--info)" stroke-width="2.4"/>`;
   out+=`<line x1="${padL}" y1="${yOf(0)}" x2="${W-padR}" y2="${yOf(0)}" stroke="var(--border)" stroke-width="1.5"/>`;
-  // ±tCrit lines
   [-tCrit,tCrit].forEach(tc=>{
     if(Math.abs(tc)>zMax) return;
     const x=xOf(tc);
@@ -5907,7 +5888,6 @@ function svgTCurve(df, tStat, tCrit){
   });
   out+=`<text x="${xOf(0)}" y="${yOf(0)+16}" text-anchor="middle" font-size="9.5" fill="var(--muted)">0 (H₀)</text>`;
 
-  // Plot observed tStat (clamped with arrow label if outside plot)
   if(tStat!==null && !isNaN(tStat)){
     const outside=Math.abs(tStat)>zMax;
     const clamped=!isFinite(tStat)?(tStat>0?zMax-0.1:-zMax+0.1):Math.max(-zMax+0.12,Math.min(zMax-0.12,tStat));
@@ -5923,6 +5903,33 @@ function svgTCurve(df, tStat, tCrit){
   }
   return `<div class="chart-wrap"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>
   <div class="text-xs mt-1" style="color:var(--muted)">Area merah = daerah penolakan H₀ (|t| &gt; t<sub>kritis</sub>, p &lt; 0.05). Titik hijau/kuning = posisi <b>t-hitung</b> dari data kamu.</div>`;
+}
+
+function svgPipelineDiagram(){
+  const W=880, H=104;
+  const steps=[
+    {n:"1",t:"Input Data",s:"App / Upload Excel Full",col:"var(--brand)"},
+    {n:"2",t:"Validasi & Filter",s:"Kecualikan Blocked & N/A",col:"#9a7b4f"},
+    {n:"3",t:"Metrik ISO 9241-11",s:"TSR · ToT · SEQ · SUS",col:"var(--brand2)"},
+    {n:"4",t:"Uji Statistika",s:"CI 95% · Paired t · Cohen's d",col:"var(--info)"},
+    {n:"5",t:"Insight & Export",s:"Perbandingan · Excel · PDF",col:"#5c7a52"}
+  ];
+  const bw=154, gap=22, x0=11;
+  let out="";
+  steps.forEach((st,i)=>{
+    const x=x0+i*(bw+gap);
+    out+=`<rect x="${x}" y="12" width="${bw}" height="78" rx="12" fill="var(--surf)" stroke="${st.col}" stroke-width="2"/>`;
+    out+=`<circle cx="${x+22}" cy="34" r="11" fill="${st.col}"/>`;
+    out+=`<text x="${x+22}" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">${st.n}</text>`;
+    out+=`<text x="${x+40}" y="38" font-size="11.5" font-weight="700" fill="var(--text)">${st.t}</text>`;
+    out+=`<text x="${x+14}" y="66" font-size="10.2" fill="var(--muted)">${st.s}</text>`;
+    if(i<steps.length-1){
+      const ax=x+bw+4;
+      out+=`<line x1="${ax}" y1="51" x2="${ax+gap-10}" y2="51" stroke="var(--muted)" stroke-width="2"/>`;
+      out+=`<polygon points="${ax+gap-10},46 ${ax+gap-3},51 ${ax+gap-10},56" fill="var(--muted)"/>`;
+    }
+  });
+  return `<div class="chart-wrap mb-4"><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${out}</svg></div>`;
 }
 
 function svgPipelineDiagram(){
