@@ -6183,6 +6183,14 @@ const mSum=(top,bot,expr)=>`<span class="math-sum"><span class="math-sum-top">${
 const mSqrt=(inner)=>`<span class="math-sqrt"><span class="math-rad-sym">√</span><span class="math-radicand">${inner}</span></span>`;
 
 /* -------- Visual Formula Explainer Section -------- */
+/* ====== Helper deteksi partisipan Admin (ADM001, ADM002, dll.) ====== */
+function isAdminParticipant(pName, role = "") {
+  const n = String(pName || "").trim();
+  const r = String(role || "").trim().toLowerCase();
+  return /^adm\d*/i.test(n) || r.includes("admin");
+}
+
+/* -------- Visual Formula Explainer Section -------- */
 function renderVisualFormulaSection(ctx){
   const sec=el("div","mt-6");
   sec.id="dash-formulas";
@@ -6228,12 +6236,12 @@ function renderVisualFormulaSection(ctx){
     const c=el("div","formula-card accent-green");
     const s=targetSum;
     const numExp=`(${s.success}×1) + (${s.partial}×0.5) + (${s.fail}×0) = ${s.tsrSum.toFixed(1)}`;
-    const tsrVal=s.tsrStats.mean!==null?(s.tsrStats.mean*100).toFixed(2):null;
-    const bTsr=ctx.bSum.tsrStats.mean!==null?(ctx.bSum.tsrStats.mean*100).toFixed(1):null;
+    const tsrVal=s.tsrStats.mean!==null && Number.isFinite(s.tsrStats.mean)?(s.tsrStats.mean*100).toFixed(2):null;
+    const bTsr=ctx.bSum.tsrStats.mean!==null && Number.isFinite(ctx.bSum.tsrStats.mean)?(ctx.bSum.tsrStats.mean*100).toFixed(1):null;
     c.innerHTML=`
       <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
         <div class="font-bold text-base">1. Task Success Rate (TSR) — <i>Effectiveness</i> (ISO 9241-11)</div>
-        <span class="badge badge-ok">Target Benchmark ≥ 78%</span>
+        <span class="badge badge-ok">Perbandingan Langsung As-Is vs To-Be</span>
       </div>
       <div class="text-xs mb-2" style="color:var(--muted)">Mengukur tingkat keberhasilan pengguna menyelesaikan tugas. Skor bobot: <b>Success = 1</b>, <b>Partial Success = 0.5</b>, <b>Fail = 0</b>. Status <b>Blocked</b> (error teknis) dan <b>N/A</b> (fitur tidak ada) otomatis <b>dikecualikan</b> dari pembilang dan penyebut.</div>
       <div class="math-box">
@@ -6256,12 +6264,12 @@ function renderVisualFormulaSection(ctx){
         </div>
         <div class="math-eq" style="font-size:.98rem">
           <b>TSR</b> = ${mFrac(numExp, `${s.success} + ${s.partial} + ${s.fail} = ${s.valid}`)} × 100%
-          = ${s.valid?`${(s.tsrSum/s.valid).toFixed(4)} × 100% = <b style="color:var(--brand2);font-size:1.15em">${tsrVal}%</b>`:`<b>N/A</b>`}
-          ${ctx.isMulti&&bTsr!==null&&tsrVal!==null?`<span class="text-xs ml-2" style="font-family:sans-serif;color:var(--muted)">(Before: ${bTsr}% → Δ = ${(Number(tsrVal)-Number(bTsr))>=0?"+":""}${(Number(tsrVal)-Number(bTsr)).toFixed(1)} poin %)</span>`:""}
+          = ${s.valid>0?`${(s.tsrSum/s.valid).toFixed(4)} × 100% = <b style="color:var(--brand2);font-size:1.15em">${tsrVal}%</b>`:`<b>N/A</b>`}
+          ${ctx.isMulti&&bTsr!==null&&tsrVal!==null?`<span class="text-xs ml-2" style="font-family:sans-serif;color:var(--muted)">(DCika (As-Is): ${bTsr}% → Δ = ${(Number(tsrVal)-Number(bTsr))>=0?"+":""}${(Number(tsrVal)-Number(bTsr)).toFixed(1)} poin %)</span>`:""}
         </div>
-        ${tsrVal!==null?`<div class="mt-3"><div class="kpi-bar-bg" style="height:12px"><div class="kpi-bar-fill" style="width:${Math.min(100,Number(tsrVal))}%;background:${Number(tsrVal)>=78?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:78%"></div></div><div class="flex justify-between text-xs mt-1" style="color:var(--muted)"><span>0%</span><span>Garis Target 78%</span><span>100%</span></div></div>`:""}
+        ${tsrVal!==null?`<div class="mt-3"><div class="kpi-bar-bg" style="height:12px"><div class="kpi-bar-fill" style="width:${Math.min(100,Number(tsrVal))}%;background:var(--brand2)"></div></div><div class="flex justify-between text-xs mt-1" style="color:var(--muted)"><span>0%</span><span>Skala TSR (0% – 100%)</span><span>100%</span></div></div>`:""}
       </div>
-      <div class="text-xs" style="color:var(--muted)">Catatan tambahan: <i>Full Success Rate</i> (hanya menghitung Success penuh = 1) pada ${esc(targetLbl)} adalah <b>${fmtPctVal(s.fullSuccessRate)}</b>. Perbandingan memakai bobot 0.5 untuk Partial sesuai metodologi pengujian usability (Sauro &amp; Lewis).</div>`;
+      <div class="text-xs" style="color:var(--muted)">Catatan tambahan: <i>Full Success Rate</i> (hanya menghitung Success penuh = 1) pada ${esc(targetLbl)} adalah <b>${fmtPctVal(s.fullSuccessRate)}</b>. Evaluasi berfokus pada perbandingan langsung antara <b>DCika (As-Is)</b> dan <b>DCika (To-Be)</b>.</div>`;
     sec.appendChild(c);
   }
 
@@ -6283,7 +6291,7 @@ function renderVisualFormulaSection(ctx){
           <div class="math-eq" style="font-size:.95rem"><span class="math-bar"><i>t</i></span> = ${mFrac(mSum("<i>n</i>","<i>i</i>=1","<i>t<sub>i</sub></i>"),"<i>n</i>")} &nbsp;&nbsp;|&nbsp;&nbsp; <span class="math-bar"><i>t</i></span><sub>geo</sub> = exp(${mFrac(mSum("<i>n</i>","<i>i</i>=1","ln <i>t<sub>i</sub></i>"),"<i>n</i>")})</div>
         </div>
         <div class="math-box" style="margin:0"><div class="text-xs font-bold mb-1" style="color:var(--muted)">Perubahan Relatif Waktu (Efisiensi)</div>
-          <div class="math-eq" style="font-size:.95rem">Δ% = ${mFrac("<span class='math-bar'><i>t</i></span><sub>After</sub> − <span class='math-bar'><i>t</i></span><sub>Before</sub>","<span class='math-bar'><i>t</i></span><sub>Before</sub>")} × 100%</div>
+          <div class="math-eq" style="font-size:.95rem">Δ% = ${mFrac("<span class='math-bar'><i>t</i></span><sub>To-Be</sub> − <span class='math-bar'><i>t</i></span><sub>As-Is</sub>","<span class='math-bar'><i>t</i></span><sub>As-Is</sub>")} × 100%</div>
         </div>
       </div>
       <div class="p-3 rounded-xl mb-3" style="background:var(--bg);border:1px solid var(--border)">
@@ -6296,7 +6304,7 @@ function renderVisualFormulaSection(ctx){
             &nbsp;·&nbsp; Median = <b>${fmtNum(d.median,1)} dtk</b>
             &nbsp;·&nbsp; IQR = ${fmtNum(d.q3,1)} − ${fmtNum(d.q1,1)} = <b>${fmtNum(d.iqr,1)} dtk</b>
           </div>
-          ${pctChg!==null?`<div class="text-xs mt-2">Perubahan terhadap Before (${fmtNum(ctx.bSum.durStats.mean,1)} dtk): Δ% = (${d.mean.toFixed(1)} − ${ctx.bSum.durStats.mean.toFixed(1)}) / ${ctx.bSum.durStats.mean.toFixed(1)} × 100% = <b style="color:${pctChg<=0?"var(--brand2)":"var(--bad)"}">${pctChg>0?"+":""}${pctChg.toFixed(1)}%</b> (${pctChg<=0?"lebih cepat":"lebih lambat"})</div>`:""}
+          ${pctChg!==null?`<div class="text-xs mt-2">Perubahan terhadap DCika (As-Is) (${fmtNum(ctx.bSum.durStats.mean,1)} dtk): Δ% = (${d.mean.toFixed(1)} − ${ctx.bSum.durStats.mean.toFixed(1)}) / ${ctx.bSum.durStats.mean.toFixed(1)} × 100% = <b style="color:${pctChg<=0?"var(--brand2)":"var(--bad)"}">${pctChg>0?"+":""}${pctChg.toFixed(1)}%</b> (${pctChg<=0?"lebih cepat":"lebih lambat"})</div>`:""}
           <div class="mt-3">${svgTimeBoxplot(ctx.bSum.durStats,ctx.aSum.durStats,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}</div>
         `:`<div class="text-xs" style="color:var(--muted)">Belum ada durasi valid pada versi ini.</div>`}
       </div>`;
@@ -6313,7 +6321,7 @@ function renderVisualFormulaSection(ctx){
     c.innerHTML=`
       <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
         <div class="font-bold text-base">3. Single Ease Question (SEQ) — <i>Satisfaction per Tugas</i></div>
-        <span class="badge badge-brand">Target Benchmark ≥ 5.5 / 7</span>
+        <span class="badge badge-brand">Skala 1 = Sangat Sulit, 7 = Sangat Mudah</span>
       </div>
       <div class="text-xs mb-2" style="color:var(--muted)">Skala Likert 1 (<i>sangat sulit</i>) hingga 7 (<i>sangat mudah</i>) yang diberikan tepat setelah pengguna menyelesaikan atau mencoba tiap tugas. Tugas <b>Blocked / N/A</b> otomatis dikecualikan.</div>
       <div class="math-box"><div class="math-eq"><b>SEQ</b> = ${mFrac(mSum("<i>n</i>","<i>i</i>=1","<i>x<sub>i</sub></i>"),"<i>n</i>")} &nbsp;=&nbsp; ${mFrac(mSum("7","<i>k</i>=1","<i>f<sub>k</sub></i> · <i>k</i>"),"<i>n</i>")}</div></div>
@@ -6337,7 +6345,7 @@ function renderVisualFormulaSection(ctx){
     if(state.dashTraceSusIdx>=susPool.length) state.dashTraceSusIdx=0;
     const picked=susPool[state.dashTraceSusIdx] || null;
     const headerRow=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
-    headerRow.innerHTML=`<div class="font-bold text-base">4. System Usability Scale (SUS) — <i>Brooke (1996) &amp; Sauro-Lewis (2016)</i></div><span class="badge badge-ok">Target Benchmark ≥ 68</span>`;
+    headerRow.innerHTML=`<div class="font-bold text-base">4. System Usability Scale (SUS) — <i>Brooke (1996)</i></div><span class="badge badge-ok">Benchmark Rata-Rata Web ≥ 68.2</span>`;
     c.appendChild(headerRow);
 
     const intro=el("div","text-xs mb-2"); intro.style.color="var(--muted)";
@@ -6405,7 +6413,7 @@ function renderVisualFormulaSection(ctx){
       c.appendChild(noRaw);
     }
     const rulerWrap=el("div","mt-3");
-    rulerWrap.innerHTML=`<div class="text-xs font-bold mb-1" style="color:var(--muted)">Posisi Skor SUS Rata-rata pada Curved Grading Scale (Sauro &amp; Lewis, 2016) &amp; Acceptability (Bangor et al., 2009):</div>${svgSusRuler(ctx.bSum.susStats.mean, ctx.isMulti?ctx.aSum.susStats.mean:null, ctx.beforeLabel, ctx.afterLabel)}`;
+    rulerWrap.innerHTML=`<div class="text-xs font-bold mb-1" style="color:var(--muted)">Posisi Skor SUS Rata-rata pada Grade &amp; Acceptability Ranges (Bangor dkk., 2008 &amp; 2009) — Benchmark Web: 68.2:</div>${svgSusRuler(ctx.bSum.susStats.mean, ctx.isMulti?ctx.aSum.susStats.mean:null, ctx.beforeLabel, ctx.afterLabel)}`;
     c.appendChild(rulerWrap);
     sec.appendChild(c);
   }
@@ -6485,14 +6493,14 @@ function renderVisualFormulaSection(ctx){
 
     const desc=el("div","text-xs mb-2"); desc.style.color="var(--muted)";
     desc.innerHTML=state.dashTestMode==="paired"
-      ? `Digunakan untuk desain <i>within-subjects</i> (partisipan sama menguji Before &amp; After). Menguji hipotesis nol <b>H₀: μ<sub>d</sub> = 0</b> (tidak ada perbedaan rata-rata) vs <b>H₁: μ<sub>d</sub> ≠ 0</b> pada taraf signifikansi <b>α = 0.05</b> (uji dua arah). Untuk sampel kecil/data ordinal (misal SEQ), periksa juga <b>Wilcoxon Signed-Rank</b>.`
-      : `Digunakan untuk desain <i>between-subjects</i> (kelompok Before &amp; After independen atau variansi tidak sama). Menggunakan koreksi derajat kebebasan Welch-Satterthwaite.`;
+      ? `Digunakan untuk desain <i>within-subjects</i> (partisipan sama menguji DCika (As-Is) &amp; DCika (To-Be)). Menguji hipotesis nol <b>H₀: μ<sub>d</sub> = 0</b> (tidak ada perbedaan rata-rata) vs <b>H₁: μ<sub>d</sub> ≠ 0</b> pada taraf signifikansi <b>α = 0.05</b> (uji dua arah). Untuk sampel kecil/data ordinal (misal SEQ), periksa juga <b>Wilcoxon Signed-Rank</b>.`
+      : `Digunakan untuk desain <i>between-subjects</i> (kelompok As-Is &amp; To-Be independen atau variansi tidak sama). Menggunakan koreksi derajat kebebasan Welch-Satterthwaite.`;
     c.appendChild(desc);
 
     const eqBox=el("div","math-box");
     eqBox.innerHTML=state.dashTestMode==="paired"
       ? `<div class="math-eq" style="gap:.95rem">
-          <span><i>d<sub>i</sub></i> = After − Before</span>
+          <span><i>d<sub>i</sub></i> = To-Be − As-Is</span>
           <span><i>t</i> = ${mFrac("<span class='math-bar'><i>d</i></span>",mFrac("<i>s<sub>d</sub></i>",mSqrt("<i>n</i>")))}</span>
           <span>df = <i>n</i> − 1</span>
           <span>Cohen's <i>d<sub>z</sub></i> = ${mFrac("<span class='math-bar'><i>d</i></span>","<i>s<sub>d</sub></i>")}</span>
@@ -6507,7 +6515,7 @@ function renderVisualFormulaSection(ctx){
     if(ctx.isMulti && tt.canTest){
       const dRows=(tt.mode==="paired" && tt.pairs.length)?`
         <div class="overflow-x-auto mb-2"><table class="dash-mini-table">
-          <tr><th>Partisipan</th><th>Before</th><th>After</th><th>d<sub>i</sub> = A − B</th><th>(d<sub>i</sub> − d̄)²</th></tr>
+          <tr><th>Partisipan</th><th>As-Is</th><th>To-Be</th><th>d<sub>i</sub> = To-Be − As-Is</th><th>(d<sub>i</sub> − d̄)²</th></tr>
           ${tt.pairs.slice(0,8).map(p=>`<tr><td class="font-bold">${esc(p.participant)}</td><td class="mono">${p.before.toFixed(2)}</td><td class="mono">${p.after.toFixed(2)}</td><td class="mono font-bold" style="color:${p.diff>=0?"var(--brand2)":"var(--bad)"}">${p.diff>=0?"+":""}${p.diff.toFixed(2)}</td><td class="mono">${Math.pow(p.diff-tt.meanDiff,2).toFixed(2)}</td></tr>`).join("")}
           ${tt.pairs.length>8?`<tr><td colspan="5" class="text-xs" style="color:var(--muted)">… (${tt.pairs.length-8} pasangan lainnya ikut dihitung)</td></tr>`:""}
         </table></div>`:"";
@@ -6537,7 +6545,7 @@ function renderVisualFormulaSection(ctx){
         </div>
         ${tt.note?`<div class="text-xs mt-2" style="color:var(--muted)">Catatan: ${esc(tt.note)}</div>`:""}`;
     } else {
-      body.innerHTML=`<div class="text-xs" style="color:var(--muted)">${esc(tt.note||"Upload atau pilih minimal 2 prototype (Before & After) dengan n ≥ 2 untuk melihat substitusi uji-t dan kurva distribusi.")}</div>`;
+      body.innerHTML=`<div class="text-xs" style="color:var(--muted)">${esc(tt.note||"Upload atau pilih minimal 2 prototype (As-Is & To-Be) dengan n ≥ 2 untuk melihat substitusi uji-t dan kurva distribusi.")}</div>`;
     }
     c.appendChild(body);
     sec.appendChild(c);
@@ -6785,8 +6793,8 @@ function viewAdminDashboard(){
     g.appendChild(s); return g;
   };
   if(ctx.prototypes.length>1){
-    fBar.appendChild(mkSel("Before:",ctx.prototypes.map(p=>[p,p]),state.dashBefore,v=>{ state.dashBefore=v; }));
-    fBar.appendChild(mkSel("After:",ctx.prototypes.map(p=>[p,p]),state.dashAfter,v=>{ state.dashAfter=v; }));
+    fBar.appendChild(mkSel("As-Is (Before):",ctx.prototypes.map(p=>[p,p]),state.dashBefore,v=>{ state.dashBefore=v; }));
+    fBar.appendChild(mkSel("To-Be (After):",ctx.prototypes.map(p=>[p,p]),state.dashAfter,v=>{ state.dashAfter=v; }));
     fBar.appendChild(mkSel("Uji Statistik:",[["paired","Paired (Within-Subjects)"],["welch","Welch (Independent)"]],state.dashTestMode,v=>{ state.dashTestMode=v; }));
   } else {
     fBar.appendChild(el("span","badge badge-brand",`Prototype: ${esc(ctx.beforeLabel)}`));
@@ -6805,7 +6813,7 @@ function viewAdminDashboard(){
     return `<span class="badge ${cls}">${d>0?"+":""}${d}${unit}</span>`;
   };
 
-  // KPI 1: TSR
+  // KPI 1: TSR (tanpa benchmark 78%)
   const tsrB=bm.tsrStats.mean!==null?bm.tsrStats.mean*100:null;
   const tsrA=am.tsrStats.mean!==null?am.tsrStats.mean*100:null;
   const tsrFocus=ctx.isMulti?tsrA:tsrB;
@@ -6813,9 +6821,9 @@ function viewAdminDashboard(){
   const k1=el("div","kpi-card-lg");
   k1.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">EFFECTIVENESS · TSR</div>
     <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${tsrFocus!==null?tsrFocus.toFixed(1)+"%":"N/A"}</span>${ctx.isMulti&&tsrB!==null&&tsrA!==null?deltaChip(Number((tsrA-tsrB).toFixed(1)),"%",true):""}</div>
-    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${tsrB!==null?tsrB.toFixed(1)+"%":"N/A"}</b> → After: <b class="mono">${tsrA!==null?tsrA.toFixed(1)+"%":"N/A"}</b></div>`:""}
-    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${tsrFocus!==null?Math.min(100,tsrFocus):0}%;background:${tsrFocus!==null&&tsrFocus>=78?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:78%"></div></div>
-    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>Target ≥78% ${tsrFocus!==null?(tsrFocus>=78?"✅":"⚠️"):""}</span><span>n=${tsrSt.n} valid</span></div>`;
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">DCika (As-Is): <b class="mono">${tsrB!==null?tsrB.toFixed(1)+"%":"N/A"}</b> → DCika (To-Be): <b class="mono">${tsrA!==null?tsrA.toFixed(1)+"%":"N/A"}</b></div>`:""}
+    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${tsrFocus!==null?Math.min(100,tsrFocus):0}%;background:var(--brand2)"></div></div>
+    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>Skala 0% – 100%</span><span>n=${tsrSt.n} valid</span></div>`;
 
   // KPI 2: Time on Task
   const durB=bm.durStats.mean, durA=am.durStats.mean;
@@ -6825,22 +6833,22 @@ function viewAdminDashboard(){
   const k2=el("div","kpi-card-lg");
   k2.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">EFFICIENCY · TIME ON TASK</div>
     <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${durFocus!==null?durFocus.toFixed(1)+"s":"N/A"}</span>${durPct!==null?deltaChip(durPct,"%",false):""}</div>
-    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${fmtNum(durB,1)}s</b> → After: <b class="mono">${fmtNum(durA,1)}s</b></div>`:""}
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">DCika (As-Is): <b class="mono">${fmtNum(durB,1)}s</b> → DCika (To-Be): <b class="mono">${fmtNum(durA,1)}s</b></div>`:""}
     <div class="text-xs" style="color:var(--muted)">Median: <b>${fmtNum(durSt.median,1)}s</b> · GeoMean: <b>${fmtNum(durSt.geoMean,1)}s</b></div>
     <div class="text-xs" style="color:var(--muted)">SD: ${fmtNum(durSt.sd,1)}s · n=${durSt.n} valid</div>`;
 
-  // KPI 3: SEQ
+  // KPI 3: SEQ (tanpa benchmark 5.5, label skala eksplisit)
   const seqB=bm.seqStats.mean, seqA=am.seqStats.mean;
   const seqFocus=ctx.isMulti?seqA:seqB;
   const seqSt=(ctx.isMulti?am:bm).seqStats;
   const k3=el("div","kpi-card-lg");
   k3.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">SATISFACTION · SEQ</div>
     <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${seqFocus!==null?seqFocus.toFixed(2)+"/7":"N/A"}</span>${ctx.isMulti&&seqB!==null&&seqA!==null?deltaChip(Number((seqA-seqB).toFixed(2)),"",true):""}</div>
-    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${fmtNum(seqB,2)}</b> → After: <b class="mono">${fmtNum(seqA,2)}</b></div>`:""}
-    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${seqFocus!==null?(seqFocus/7)*100:0}%;background:${seqFocus!==null&&seqFocus>=5.5?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:${(5.5/7)*100}%"></div></div>
-    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>Target ≥5.5 ${seqFocus!==null?(seqFocus>=5.5?"✅":"⚠️"):""}</span><span>Med ${fmtNum(seqSt.median,1)}</span></div>`;
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">DCika (As-Is): <b class="mono">${fmtNum(seqB,2)}</b> → DCika (To-Be): <b class="mono">${fmtNum(seqA,2)}</b></div>`:""}
+    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${seqFocus!==null?(seqFocus/7)*100:0}%;background:var(--brand2)"></div></div>
+    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>1 = Sgt Sulit, 7 = Sgt Mudah</span><span>Med ${fmtNum(seqSt.median,1)}</span></div>`;
 
-  // KPI 4: SUS
+  // KPI 4: SUS (benchmark Bangor dkk. 2008/2009 = 68.2)
   const susB=bm.susStats.mean, susA=am.susStats.mean;
   const susFocus=ctx.isMulti?susA:susB;
   const susSt=(ctx.isMulti?am:bm).susStats;
@@ -6848,9 +6856,9 @@ function viewAdminDashboard(){
   const k4=el("div","kpi-card-lg");
   k4.innerHTML=`<div class="text-xs font-bold" style="color:var(--muted)">SATISFACTION · SUS</div>
     <div class="flex items-baseline gap-2 flex-wrap"><span class="kpi-val-lg mono">${susFocus!==null?susFocus.toFixed(1):"N/A"}</span><span class="badge ${si.pass?"badge-ok":"badge-warn"}">Grade ${si.grade}</span>${ctx.isMulti&&susB!==null&&susA!==null?deltaChip(Number((susA-susB).toFixed(1)),"",true):""}</div>
-    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">Before: <b class="mono">${fmtNum(susB,1)}</b> → After: <b class="mono">${fmtNum(susA,1)}</b></div>`:""}
-    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${susFocus!==null?Math.min(100,susFocus):0}%;background:${si.pass?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:68%"></div></div>
-    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>${si.acceptability} (≥68)</span><span>n=${susSt.n}</span></div>`;
+    ${ctx.isMulti?`<div class="text-xs" style="color:var(--muted)">DCika (As-Is): <b class="mono">${fmtNum(susB,1)}</b> → DCika (To-Be): <b class="mono">${fmtNum(susA,1)}</b></div>`:""}
+    <div class="kpi-bar-bg"><div class="kpi-bar-fill" style="width:${susFocus!==null?Math.min(100,susFocus):0}%;background:${si.pass?"var(--brand2)":"var(--warn)"}"></div><div class="kpi-bar-pin" style="left:68.2%"></div></div>
+    <div class="text-xs flex justify-between flex-wrap gap-1" style="color:var(--muted)"><span>${si.acceptability} (≥68.2)</span><span>n=${susSt.n}</span></div>`;
 
   kpiGrid.append(k1,k2,k3,k4);
   kpiSec.appendChild(kpiGrid);
@@ -6870,7 +6878,7 @@ function viewAdminDashboard(){
   // VISUAL CHARTS SECTION
   const chSec=el("div",""); chSec.id="dash-charts";
   const cTsr=el("div","card p-4 mb-4");
-  cTsr.innerHTML=`<div class="font-bold text-sm mb-2">📊 Perbandingan Task Success Rate (TSR) per Tugas vs Benchmark 78%</div>${svgBarCompareTsr(ctx.taskComparisons,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
+  cTsr.innerHTML=`<div class="font-bold text-sm mb-2">📊 Perbandingan Task Success Rate (TSR) per Tugas — DCika (As-Is) vs DCika (To-Be)</div>${svgBarCompareTsr(ctx.taskComparisons,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
   chSec.appendChild(cTsr);
 
   const cGrid1=el("div","grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 print-grid-2");
@@ -6883,7 +6891,7 @@ function viewAdminDashboard(){
 
   const cGrid2=el("div","grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4 print-grid-2");
   const cSeq=el("div","card p-4");
-  cSeq.innerHTML=`<div class="font-bold text-sm mb-2">😊 Distribusi Skor SEQ (Likert 1–7 vs Target ≥ 5.5)</div>${svgSeqHistogram(bm.seqStats.values,am.seqStats.values,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
+  cSeq.innerHTML=`<div class="font-bold text-sm mb-2">😊 Distribusi Skor SEQ (1 = Sangat Sulit, 7 = Sangat Mudah)</div>${svgSeqHistogram(bm.seqStats.values,am.seqStats.values,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
   const cSusItem=el("div","card p-4");
   cSusItem.innerHTML=`<div class="font-bold text-sm mb-2">🧩 Kontribusi Rata-rata Tiap Pernyataan SUS (Q1–Q10)</div>${svgSusItemBars(bm.susItems,am.susItems,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti)}`;
   cGrid2.append(cSeq,cSusItem);
@@ -6892,14 +6900,17 @@ function viewAdminDashboard(){
   // SUS ruler card
   if(bm.susStats.n || am.susStats.n){
     const cRuler=el("div","card p-4 mb-4");
-    cRuler.innerHTML=`<div class="font-bold text-sm mb-2">🎯 Posisi Skor SUS pada Skala Grade (Sauro &amp; Lewis) &amp; Acceptability Range</div>${svgSusRuler(bm.susStats.mean, ctx.isMulti?am.susStats.mean:null, ctx.beforeLabel, ctx.afterLabel)}`;
+    cRuler.innerHTML=`<div class="font-bold text-sm mb-2">🎯 Posisi Skor SUS pada Grade &amp; Acceptability Range (Bangor dkk., 2008 &amp; 2009)</div>${svgSusRuler(bm.susStats.mean, ctx.isMulti?am.susStats.mean:null, ctx.beforeLabel, ctx.afterLabel)}`;
     chSec.appendChild(cRuler);
   }
 
-  // Paired dumbbell plot per participant
+  // Paired dumbbell plot per participant (khusus Pelanggan, Admin dipisah)
+  const custOnlyPartMap = ctx.partMap.filter(p => !isAdminParticipant(p.participant, p.role));
+  const adminOnlyPartMap = ctx.partMap.filter(p => isAdminParticipant(p.participant, p.role));
+
   const cSlope=el("div","card p-4 mb-5");
   const sh=el("div","flex items-center justify-between gap-2 flex-wrap mb-2");
-  sh.appendChild(el("div","font-bold text-sm","👤 Pergerakan Skor per Partisipan (Paired Dumbbell Plot)"));
+  sh.appendChild(el("div","font-bold text-sm","👤 Pergerakan Skor per Partisipan Pelanggan (Paired Dumbbell Plot)"));
   const sSel=document.createElement("select");
   sSel.className="no-print"; sSel.style.width="auto"; sSel.style.padding=".3rem .6rem"; sSel.style.fontSize=".78rem";
   sSel.setAttribute("data-no-dirty","true");
@@ -6908,7 +6919,7 @@ function viewAdminDashboard(){
   sSel.onchange=()=>{ state.dashSlopeMetric=sSel.value; state.formDirty=false; render(); };
   sh.appendChild(sSel);
   cSlope.appendChild(sh);
-  cSlope.insertAdjacentHTML("beforeend", svgPairedSlope(ctx.partMap,state.dashSlopeMetric,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti));
+  cSlope.insertAdjacentHTML("beforeend", svgPairedSlope(custOnlyPartMap,state.dashSlopeMetric,ctx.beforeLabel,ctx.afterLabel,ctx.isMulti));
   chSec.appendChild(cSlope);
   w.appendChild(chSec);
 
@@ -6923,7 +6934,7 @@ function viewAdminDashboard(){
     const lblMap={tsr:"TSR (%)",dur:"Time on Task (dtk)",seq:"SEQ (1–7)",sus:"SUS (0–100)"};
     const tbl=document.createElement("table");
     tbl.className="dash-mini-table";
-    tbl.innerHTML=`<tr><th>Metrik</th><th>n</th><th>Mean B → A</th><th>Δ Mean (95% CI)</th><th>t-hitung (df)</th><th>p-value</th><th>Cohen's d</th><th>Wilcoxon p</th><th>Kesimpulan</th></tr>`+
+    tbl.innerHTML=`<tr><th>Metrik</th><th>n</th><th>Mean As-Is → To-Be</th><th>Δ Mean (95% CI)</th><th>t-hitung (df)</th><th>p-value</th><th>Cohen's d</th><th>Wilcoxon p</th><th>Kesimpulan</th></tr>`+
       ["tsr","dur","seq","sus"].map(k=>{
         const t=ctx.tests[k];
         if(!t.canTest) return `<tr><td><b>${lblMap[k]}</b></td><td class="mono">${t.n}</td><td colspan="7" class="text-xs" style="color:var(--muted)">${esc(t.note)}</td></tr>`;
@@ -6942,7 +6953,7 @@ function viewAdminDashboard(){
     const tw=el("div","overflow-x-auto mb-3"); tw.appendChild(tbl);
     stCard.appendChild(tw);
   } else {
-    stCard.appendChild(el("div","text-xs p-3 rounded-lg mb-3","Upload/pilih minimal 2 prototype (Before & After) untuk mengaktifkan uji hipotesis Paired t-test, Welch t-test, Cohen's d, dan Wilcoxon Signed-Rank."));
+    stCard.appendChild(el("div","text-xs p-3 rounded-lg mb-3","Upload/pilih minimal 2 prototype (DCika (As-Is) & DCika (To-Be)) untuk mengaktifkan uji hipotesis Paired t-test, Welch t-test, Cohen's d, dan Wilcoxon Signed-Rank."));
   }
 
   // Academic Narrative Box
@@ -6966,7 +6977,7 @@ function viewAdminDashboard(){
   const tTask=el("div","card p-4 mb-4");
   tTask.innerHTML=`<div class="font-bold text-sm mb-2">🗂 Tabel Perbandingan Metrik per Task (${ctx.taskComparisons.length} tugas)</div>`;
   const tt=document.createElement("table"); tt.className="dash-mini-table";
-  tt.innerHTML=`<tr><th>ID</th><th>Tugas</th><th>TSR ${ctx.isMulti?"(B → A)":"(%)"}</th><th>SEQ ${ctx.isMulti?"(B → A)":"(/7)"}</th><th>ToT Mean / Median</th><th>Valid / Excl</th><th>Keterangan</th></tr>`+
+  tt.innerHTML=`<tr><th>ID</th><th>Tugas</th><th>TSR ${ctx.isMulti?"(As-Is → To-Be)":"(%)"}</th><th>SEQ ${ctx.isMulti?"(As-Is → To-Be)":"(/7)"}</th><th>ToT Mean / Median</th><th>Valid / Excl</th><th>Keterangan</th></tr>`+
     ctx.taskComparisons.map(t=>{
       const dTsr=(ctx.isMulti&&t.bm.tsrStats.mean!==null&&t.am.tsrStats.mean!==null)?Number(((t.am.tsrStats.mean-t.bm.tsrStats.mean)*100).toFixed(1)):null;
       const durTxt=ctx.isMulti
@@ -6988,7 +6999,7 @@ function viewAdminDashboard(){
   const tPart=el("div","card p-4 mb-5");
   tPart.innerHTML=`<div class="font-bold text-sm mb-2">👥 Tabel Ringkasan per Partisipan (${ctx.partMap.length} partisipan)</div>`;
   const tp=document.createElement("table"); tp.className="dash-mini-table";
-  tp.innerHTML=`<tr><th>Partisipan</th><th>Role</th><th>Status</th><th>TSR ${ctx.isMulti?"(B → A)":"(%)"}</th><th>ToT ${ctx.isMulti?"(B → A)":"(s)"}</th><th>SEQ ${ctx.isMulti?"(B → A)":"(/7)"}</th><th>SUS ${ctx.isMulti?"(B → A)":"(/100)"}</th><th>Blocked / N/A</th></tr>`+
+  tp.innerHTML=`<tr><th>Partisipan</th><th>Role</th><th>Status</th><th>TSR ${ctx.isMulti?"(As-Is → To-Be)":"(%)"}</th><th>ToT ${ctx.isMulti?"(As-Is → To-Be)":"(s)"}</th><th>SEQ ${ctx.isMulti?"(As-Is → To-Be)":"(/7)"}</th><th>SUS ${ctx.isMulti?"(As-Is → To-Be)":"(/100)"}</th><th>Blocked / N/A</th></tr>`+
     ctx.partMap.map(p=>`<tr>
       <td><b>${esc(p.participant)}</b></td>
       <td class="text-xs">${esc(p.role)}</td>
@@ -7001,6 +7012,29 @@ function viewAdminDashboard(){
     </tr>`).join("");
   const tpw=el("div","overflow-x-auto"); tpw.appendChild(tp); tPart.appendChild(tpw);
   tbSec.appendChild(tPart);
+
+  // Kartu terpisah evaluasi Admin (To-Be only)
+  if (adminOnlyPartMap.length) {
+    const tAdm = el("div", "card p-4 mb-5");
+    tAdm.innerHTML = `<div class="font-bold text-sm mb-1">🛡️ Evaluasi Sisi Admin — DCika (To-Be) (${adminOnlyPartMap.length} partisipan)</div>
+      <div class="text-xs mb-2" style="color:var(--muted)">Partisipan Admin (ADM001 – Ismi, ADM002 – Tenri) tidak memiliki baseline <b>DCika (As-Is)</b> sehingga dipisahkan dari perhitungan Delta dan uji perbandingan berpasangan pelanggan.</div>`;
+    const ta = document.createElement("table"); ta.className = "dash-mini-table";
+    ta.innerHTML = `<tr><th>Partisipan</th><th>Role</th><th>TSR (%)</th><th>ToT (s)</th><th>SEQ (/7)</th><th>SUS (/100)</th><th>Blocked / N/A</th></tr>` +
+      adminOnlyPartMap.map(p => {
+        const siAdm = susInterpret(p.aSus);
+        return `<tr>
+          <td><b>${esc(p.participant)}</b></td>
+          <td class="text-xs">${esc(p.role)}</td>
+          <td class="mono">${fmtPctVal(p.aTsr)}</td>
+          <td class="mono">${fmtNum(p.aDur, 1)}s</td>
+          <td class="mono">${fmtNum(p.aSeq, 2)}</td>
+          <td class="mono">${p.aSus !== null ? `${fmtNum(p.aSus, 1)} (${siAdm.grade} · ${siAdm.acceptability})` : "N/A"}</td>
+          <td class="mono text-xs">${p.aBlocked}/${p.aNa}</td>
+        </tr>`;
+      }).join("");
+    const taw = el("div", "overflow-x-auto"); taw.appendChild(ta); tAdm.appendChild(taw);
+    tbSec.appendChild(tAdm);
+  }
   w.appendChild(tbSec);
 
   // VISUAL FORMULA EXPLANATION SECTION
